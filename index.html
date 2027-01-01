@@ -28,10 +28,10 @@ header{display:flex;align-items:center;gap:12px;padding:8px 8px 8px 16px;backgro
 #pips i.on{background:var(--sun)}
 #stage{flex:1;position:relative;min-height:0}
 canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;display:block}
-#zoom{position:absolute;right:10px;top:10px;display:flex;flex-direction:column;gap:8px}
-#zoom button{width:46px;padding:0;font-size:24px;background:#142a32d9}
 footer{padding:10px 16px 14px;background:var(--deep)}
-#msg{min-height:48px;max-width:640px;margin:0 auto 8px;display:flex;align-items:center}
+#info{display:flex;gap:8px;align-items:center;max-width:640px;margin:0 auto 8px}
+#msg{flex:1;min-height:72px;display:flex;align-items:center}
+#info button{flex:none;width:46px;padding:0;font-size:24px}
 .row{display:flex;width:100%;gap:10px;max-width:640px;margin:0 auto}
 .row button{flex:1}
 .cover{position:fixed;inset:0;z-index:5;background:var(--mist);overflow-y:auto;display:flex;flex-direction:column}
@@ -65,9 +65,8 @@ legend{padding:0 0 6px;font-weight:700}
 <div id="app">
   <header><div id="who"></div><div id="pips" role="img"></div><button id="menu">Menu</button></header>
   <div id="stage"><canvas id="cv" aria-label="Hexagonal game board"></canvas>
-    <div id="zoom"><button id="zin" aria-label="Zoom in">+</button><button id="zout" aria-label="Zoom out">−</button></div>
   </div>
-  <footer><p id="msg" aria-live="polite"></p><div class="row"><button id="act" hidden></button><button id="end">End turn</button></div></footer>
+  <footer><div id="info"><p id="msg" aria-live="polite"></p><button id="zout" aria-label="Zoom out">−</button><button id="zin" aria-label="Zoom in">+</button></div><div class="row"><button id="act" hidden></button><button id="end">End turn</button></div></footer>
   <div id="over" hidden><h2 id="ot"></h2><p id="op"></p><div class="row"><button class="go" id="again">New game</button></div></div>
 </div>
 
@@ -103,9 +102,10 @@ const CONFIG={
   // share of the deployment zone each type may start in: 0 = back edge, 1 = front line
   band:{K:[0,.34],Q:[0,.5],R:[0,.7],B:[.15,.85],N:[.15,.85],C:[.15,.85],J:[.15,.85],P:[.5,1]},
   clownLine:4,clownDiag:2,
-  // Jussi: most a side may have at once, first turn on which one may explode, shortest flight,
+  // Jussi: most a side may have at once, first turn on which blasts may reach
+  // the rows where the enemy king starts, shortest flight,
   // and how many Jussis may act in one turn
-  jussiMax:3,jussiFuse:5,jussiFar:5,jussiOrders:1};
+  jussiMax:3,jussiDeep:5,jussiFar:5,jussiOrders:1};
 const NAMES={K:'king',Q:'queen',R:'rook',B:'bishop',N:'knight',C:'clown',J:'Jussi',P:'pawn'};
 const SIDES=['Ivory','Crimson'];
 const DIR=[[0,-1],[1,-1],[1,0],[0,1],[-1,1],[-1,0]];
@@ -140,7 +140,7 @@ function scatter(g,side,rnd){
   return out;
 }
 function newGame(size,orders,rnd=Math.random){
-  const g={v:1,size,orders,pieces:[],turn:0,no:1,left:Math.ceil(orders/2),moved:[],spotted:[],ghosts:[[],[]],losses:[[],[]],craters:[],nid:0,over:null};
+  const g={v:1,rules:2,size,orders,pieces:[],turn:0,no:1,left:Math.ceil(orders/2),moved:[],spotted:[],ghosts:[[],[]],losses:[[],[]],craters:[],nid:0,over:null};
   g.pieces=[...scatter(g,0,rnd),...scatter(g,1,rnd)].map((p,id)=>({id,...p}));
   g.nid=g.pieces.length;deal(g,rnd);spot(g);return g;
 }
@@ -160,18 +160,20 @@ function deal(g,rnd=Math.random){
     p.tricks=[one,two].filter(Boolean);
   }
 }
-// Each Jussi gets two empty hexes its side can see (copy) and two hexes in the enemy's
-// starting area (explode). The far pair is picked from the whole area, blind to what stands there.
+// Each Jussi gets two empty hexes its side can see (copy) and two fogged hexes in enemy territory
+// (explode). The far pair depends only on the board, the turn and what the player already sees,
+// never on hidden pieces. Before turn jussiDeep they stay clear of the rows where a king starts,
+// so nobody loses their king before they have had time to move it.
 function plan(g,p,rnd){
   const s=g.turn,c=CONFIG.sizes[g.size],any=a=>a[Math.floor(rnd()*a.length)];
   const lit=sight(g,s),full=new Set(g.pieces.filter(o=>lit.has(key(o.q,o.r))).map(o=>key(o.q,o.r)));
-  const king=g.pieces.find(o=>o.side===s&&o.t==='K');
   const open=cells(g).filter(h=>lit.has(key(h.q,h.r))&&!full.has(key(h.q,h.r)));
   const a=any(open),b=a&&any(open.filter(h=>h!==a)),copy=[a,b].filter(Boolean);
   const depth=h=>{const y=rowOf(h.q,h.r);return s?c.H-1-(h.q&1)-y:y};
-  const zone=cells(g).filter(h=>depth(h)<c.zone&&(!king||dist(h,king)>1)&&!copy.some(o=>o.q===h.q&&o.r===h.r)&&!own(g,s).some(o=>o.q===h.q&&o.r===h.r));
-  const far=zone.filter(h=>dist(h,p)>=CONFIG.jussiFar),x=any(far.length?far:zone);
-  const y=x&&any(zone.filter(h=>dist(h,x)>2&&(!far.length||far.includes(h))));
+  const kings=Math.ceil(CONFIG.band.K[1]*c.zone),early=g.no<CONFIG.jussiDeep,lo=early?kings+1:0,hi=early?c.zone+2:c.zone;
+  const fog=cells(g).filter(h=>!lit.has(key(h.q,h.r))&&depth(h)>=lo),near=fog.filter(h=>depth(h)<hi);
+  const zone=near.length>1?near:fog,far=zone.filter(h=>dist(h,p)>=CONFIG.jussiFar),x=any(far.length?far:zone);
+  const rest=x?zone.filter(h=>h!==x):[],apart=rest.filter(h=>dist(h,x)>2),y=any(apart.length?apart:rest);
   return{copy,boom:[x,y].filter(Boolean)};
 }
 const own=(g,s)=>g.pieces.filter(p=>p.side===s);
@@ -214,7 +216,7 @@ function moves(g,p,at=view(g).at){
     if(p.side!==g.turn||!p.plan)return out;   // enemy Jussis keep theirs secret
     const lit=sight(g,p.side);
     if(own(g,p.side).filter(o=>o.t==='J').length<CONFIG.jussiMax)for(const h of p.plan.copy)if(lit.has(key(h.q,h.r))&&!at.has(key(h.q,h.r)))out.push({...h,path:[h],hit:false,act:'copy'});
-    if(g.no>=CONFIG.jussiFuse)for(const h of p.plan.boom)out.push({...h,path:[h],hit:false,act:'boom'});
+    for(const h of p.plan.boom)out.push({...h,path:[h],hit:false,act:'boom'});
   }
   else if(p.t==='K')[...DIR,...DIA].forEach(d=>ray(d,1));
   else{if(p.t!=='B')DIR.forEach(d=>ray(d,c.line));if(p.t!=='R')DIA.forEach(d=>ray(d,c.diag))}
@@ -228,7 +230,7 @@ function order(g,id,q,r){
   if(m.act==='copy'){
     res.copy={id:g.nid++,side:p.side,t:'J',q,r};g.pieces.push(res.copy);g.moved.push(res.copy.id);   // a new copy rests this turn
   }else if(m.act==='boom'){
-    const on=blast(g,m),inIt=o=>on.some(h=>h.q===o.q&&h.r===o.r);
+    const on=blast(g,m),inIt=o=>o.side!==p.side&&on.some(h=>h.q===o.q&&h.r===o.r);
     res.boom=g.pieces.filter(o=>o!==p&&inIt(o)).map(o=>({...o,seen:o.side===p.side||g.spotted.includes(o.id)}));
     g.pieces=g.pieces.filter(o=>o!==p&&!inIt(o));
     for(const o of res.boom)g.losses[o.side].push({t:o.t,q:o.q,r:o.r});
@@ -243,9 +245,7 @@ function order(g,id,q,r){
   if(m.act)g.jussi=(g.jussi||0)+1;
   g.moved.push(id);g.left--;spot(g);
   const me=g.turn,foe=1-me,king=x=>g.pieces.some(o=>o.side===x&&o.t==='K'),bare=x=>own(g,x).length===1;
-  if(!king(me)&&!king(foe))g.over={win:null,why:'both'};
-  else if(!king(foe))g.over={win:me,why:res.boom?'blast':'king'};
-  else if(!king(me))g.over={win:foe,why:'blast'};
+  if(!king(foe))g.over={win:me,why:res.boom?'blast':'king'};
   else if(bare(me)&&bare(foe))g.over={win:null,why:'bare'};
   else if(bare(foe))g.over={win:me,why:'alone'};
   else if(bare(me))g.over={win:foe,why:'alone'};
@@ -395,7 +395,7 @@ function show(){
   if(phase==='over'){
     const o=g.over;$('who').textContent='Battle over';
     $('ot').textContent=o.win==null?(o.why==='draw'?'A draw is agreed':'A draw'):`${SIDES[o.win]} wins`;
-    $('op').textContent=({blast:`The ${SIDES[1-o.win]} king was blown up by a Jussi on turn ${g.no}.`,both:`One explosion took both kings on turn ${g.no}.`,bare:`Only the two kings are left on turn ${g.no}.`,king:`The ${SIDES[1-o.win]} king was captured on turn ${g.no}.`,alone:`The ${SIDES[1-o.win]} king stands alone and surrenders on turn ${g.no}.`,resign:`${SIDES[1-o.win]} resigned on turn ${g.no}.`,draw:`The armies parted on turn ${g.no}.`})[o.why]+' The fog has lifted, so look around.';
+    $('op').textContent=({blast:`The ${SIDES[1-o.win]} king was blown up by a Jussi on turn ${g.no}.`,bare:`Only the two kings are left on turn ${g.no}.`,king:`The ${SIDES[1-o.win]} king was captured on turn ${g.no}.`,alone:`The ${SIDES[1-o.win]} king stands alone and surrenders on turn ${g.no}.`,resign:`${SIDES[1-o.win]} resigned on turn ${g.no}.`,draw:`The armies parted on turn ${g.no}.`})[o.why]+' The fog has lifted, so look around.';
   }
   bar();size();
 }
@@ -406,17 +406,15 @@ const MOVE=()=>{const c=CONFIG.sizes[g?g.size:pick.size];return{
   B:`up to ${c.diag} steps diagonally, slipping between hexes. It stays on one shade of green.`,
   N:'leaps over anything: two hexes straight, then one to the side.',
   C:'each turn it gets two new jumps in different directions, and you choose one. It leaps over anything.',
-  J:`gets four new random targets every turn, and you choose one. Two are empty hexes you can see: a copy of Jussi appears there and the original stays, with at most ${CONFIG.jussiMax} Jussis per side. Two are far off in the enemy's first ${c.zone} rows: Jussi flies there and explodes, destroying every piece on that hex and next to it, yours and kings included. Explosions start on turn ${CONFIG.jussiFuse}, so a king that walks past row ${c.zone+1} by then is out of reach. Jussi can't move in any other way, and only one Jussi can act each turn.`,
+  J:`gets four new random targets every turn, and you choose one. Two are empty hexes you can see: a copy appears there and the original stays, up to ${CONFIG.jussiMax} Jussis per side. Two are in the fog in enemy territory: Jussi flies there and explodes. That removes this Jussi and every enemy piece on that hex and the hexes around it. Your own pieces are safe. Jussi can't move in any other way, and only one Jussi can act each turn. Blasts can't reach the back rows where the enemy king starts until turn ${CONFIG.jussiDeep}. From then on they can hit anywhere in the enemy's first ${c.zone} rows, so move your king out.`,
   P:`1 or ${CONFIG.pawnMarch} hexes straight ahead. It captures one hex ahead to the left or right, and becomes a queen at the far edge.`}};
 function jussi(){
   if(sel.side!==g.turn)return'Enemy Jussi: it can copy itself, or fly into your starting area and explode.';
   if(!aim){
-    const c=opts.some(m=>m.act==='copy'),b=opts.some(m=>m.act==='boom');
-    return`Jussi: ${[c&&'plus makes a copy',b&&'star flies there and explodes'].filter(Boolean).join(', ')}.${b?'':` Explosions start on turn ${CONFIG.jussiFuse}.`}${c?'':' No copy is possible now.'}`;
+    return opts.some(m=>m.act==='copy')?'Jussi: tap a plus to make a copy, or a red area to fly there and explode.':'Jussi: tap a red area to fly there and explode. No copy is possible now.';
   }
   if(aim.act==='copy')return'A new Jussi appears here and the original stays. It can act from your next turn.';
-  const on=blast(g,aim),mine=own(g,g.turn).filter(p=>p!==sel&&on.some(h=>h.q===p.q&&h.r===p.r)),left=own(g,g.turn).length-1-mine.length;
-  return mine.some(p=>p.t==='K')?'Warning: this kills your own king!':left<2?'Warning: this leaves your king alone, and you would lose!':mine.length?`Destroys everything on these hexes, including your own ${mine.map(p=>NAMES[p.t]).join(', ')}.`:'Jussi explodes and destroys everything on these hexes.';
+  return own(g,g.turn).length<3?'Warning: unless this wins, it leaves your king alone and you lose!':'Jussi explodes here and takes every enemy on the marked hexes. Your own pieces are safe.';
 }
 function bar(){
   if(phase!=='play')return;
@@ -453,8 +451,7 @@ function commit(){
   const n=cap(NAMES[res.crowned?'P':p.t]);
   note=res.met?(p.q===res.from.q&&p.r===res.from.r?`${n} is blocked by a hidden ${NAMES[res.met.t]}. The order is spent.`:`${n} ran into a hidden ${NAMES[res.met.t]} and stopped.`):res.hit?`${n} captured a ${NAMES[res.hit.t]}.`:`${n} moved.`;
   if(res.copy)note='Jussi made a copy.';
-  if(res.boom){const f=res.boom.filter(o=>o.side!==g.turn),m=res.boom.filter(o=>o.side===g.turn);
-    note=`Boom! ${f.length?`Jussi destroyed ${list(f)}.`:'Jussi hit no enemies.'}${m.length?` You also lost ${list(m)}.`:''}`}
+  if(res.boom)note=`Boom! ${res.boom.length?`Jussi destroyed ${list(res.boom)}.`:'Jussi hit no enemies this time.'}`;
   if(res.crowned)note+=' It is now a queen.';
   note+=g.left?'':' No orders left, so end your turn when you have looked around.';
   const done=()=>{if(g.over)finish();else bar()};
@@ -472,6 +469,11 @@ function tap(x,y){
   const see=[...opts.filter(()=>sel&&sel.side===g.turn).map(m=>({m,q:m.q,r:m.r})),...[...v.at.values()].map(p=>({p,q:p.q,r:p.r}))];
   for(const o of see){const c=scr(o.q,o.r),d=Math.hypot(c.x-x,c.y-y);if(d<bd-.01)best=o,bd=d}
   sure=false;
+  if(sel&&sel.t==='J'&&!(best&&bd<=cam.s*.95)){
+    let n=null,nd=cam.s*2.65;
+    for(const m of opts)if(m.act==='boom'){const c=scr(m.q,m.r),d=Math.hypot(c.x-x,c.y-y);if(d<nd)n=m,nd=d}
+    if(n)best={m:n},bd=0;
+  }
   if(!best||bd>Math.max(cam.s*.95,20))clear();
   else if(best.m){if(aim&&aim.q===best.q&&aim.r===best.r)return commit();aim=best.m}
   else{
@@ -544,7 +546,9 @@ radios('oord','orders',CONFIG.orders.map(n=>[n,n,n===1?'like chess':n===3?'balan
 new ResizeObserver(size).observe($('stage'));
 function boot(d){
   let s=d&&d.g;if(!s)try{s=JSON.parse(localStorage.getItem(SAVE))}catch(e){}
-  if(s&&s.v===1&&CONFIG.sizes[s.size]&&Array.isArray(s.pieces)){g=s;g.craters=g.craters||[];g.nid=g.nid||1000;phase=g.over?'over':'pass'}   // a reload always lands on the cover screen
+  if(s&&s.v===1&&CONFIG.sizes[s.size]&&Array.isArray(s.pieces)){g=s;g.craters=g.craters||[];g.nid=g.nid||1000;
+    if(!g.rules&&!g.over)for(const p of own(g,g.turn))if(p.t==='J')p.plan=plan(g,p,Math.random);   // battles saved under the older Jussi rules
+    g.rules=2;phase=g.over?'over':'pass'}   // a reload always lands on the cover screen
   show();
 }
 const hot=window.claude&&window.claude.hot;
