@@ -142,7 +142,7 @@ function view(g){
 // Marches as they look to the player on turn. Hidden enemies never change this list.
 // quiet = may not capture, strike = pawn's diagonal, which moves only if it captures.
 function moves(g,p,at=view(g).at){
-  const out=[],lit=sight(g,p.side);
+  const foe=p.side!==g.turn,out=[],lit=foe?new Set():sight(g,p.side);   // where an enemy piece has been must not show
   const ray=([a,b],n,take=true)=>{
     const path=[];
     for(let i=1;i<=n;i++){
@@ -151,7 +151,7 @@ function moves(g,p,at=view(g).at){
       path.push({q,r});out.push({q,r,path:path.slice(),hit:!!o,quiet:!take});if(o)return;
     }};
   if(p.t==='P'){
-    const up=p.side?1:-1;ray([0,up],p.gone?1:2,false);
+    const up=p.side?1:-1;ray([0,up],p.gone&&!foe?1:2,false);
     for(const a of[-1,1]){const q=p.q+a,r=p.r+up,o=at.get(key(q,r));if(inside(g,q,r)&&(o?o.side!==p.side:!lit.has(key(q,r))))out.push({q,r,path:[{q,r}],hit:!!o,strike:true})}
   }else if(p.t==='N')LEAP.forEach(d=>ray(d,1));
   else if(p.t==='K')[...DIR,...DIA].forEach(d=>ray(d,1));
