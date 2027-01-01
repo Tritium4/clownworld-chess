@@ -1,0 +1,503 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Classic board fog chess</title>
+<meta name="description" content="Chess in the fog for two players, each on their own phone.">
+<meta property="og:title" content="Classic board fog chess">
+<meta property="og:description" content="Chess in the fog for two players, each on their own phone.">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@400;500;700;800&family=Grenze+Gotisch:wght@600&display=swap">
+<style>
+:root{--mist:#1d3841;--deep:#142a32;--ink:#f3f7ec;--soft:#b9cdca;--sun:#ffdc5e;--ivory:#fff8e6;--crimson:#c4283a}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%}
+@supports(height:100dvh){html,body{height:100dvh}}
+body{margin:0;background:var(--mist);color:var(--ink);color-scheme:dark;font:500 17px/1.4 "Alegreya Sans",system-ui,sans-serif;overflow:hidden;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+h1,h2{font:600 46px/1 "Grenze Gotisch",Georgia,serif;margin:0;text-wrap:balance}
+h2{font-size:38px}
+p{margin:0}
+[hidden]{display:none!important}
+button{font:700 17px/1.2 "Alegreya Sans",system-ui,sans-serif;min-height:48px;padding:10px 18px;border:0;border-radius:12px;background:#36606b;color:var(--ink);cursor:pointer;touch-action:manipulation}
+button.go{background:var(--sun);color:#2a2408}
+button.hit{background:#ff6a4d;color:#2b0700}
+button:disabled{opacity:.45}
+button:focus-visible{outline:3px solid #fff;outline-offset:2px}
+#app{height:100%;display:flex;flex-direction:column}
+header{display:flex;align-items:center;gap:12px;padding:8px 8px 8px 16px;background:var(--deep)}
+#who{font:600 27px/1 "Grenze Gotisch",Georgia,serif;flex:1}
+#pips{display:flex;gap:5px;align-items:center;font-size:15px;color:var(--soft)}
+#pips i{width:13px;height:15px;background:#3c5c65;clip-path:polygon(25% 0,75% 0,100% 50%,75% 100%,25% 100%,0 50%)}
+#pips i.on{background:var(--sun)}
+#stage{flex:1;position:relative;min-height:0}
+canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;display:block}
+footer{padding:10px 16px max(14px,env(safe-area-inset-bottom));background:var(--deep)}
+#msg{min-height:48px;max-width:640px;margin:0 auto 8px;display:flex;align-items:center}
+.row{display:flex;width:100%;gap:10px;max-width:640px;margin:0 auto}
+.row button{flex:1}
+#net{max-width:640px;margin:8px auto 0;font-size:15px;color:var(--soft);text-align:center}
+#net.bad{color:#ffb09e}
+#offer{max-width:640px;margin:0 auto 10px;display:flex;align-items:center;gap:12px}
+#offer p{flex:1}
+#list{display:grid;gap:8px}
+#list button{text-align:left;font-weight:500}
+#list b{display:block}
+#link{width:100%;min-height:48px;padding:10px 12px;border:2px solid #36606b;border-radius:12px;background:var(--deep);color:var(--ink);font:500 16px/1.2 "Alegreya Sans",system-ui,sans-serif;user-select:text;-webkit-user-select:text}
+.cover{position:fixed;inset:0;z-index:5;background:var(--mist);overflow-y:auto;display:flex;flex-direction:column}
+.cover .in{width:100%;max-width:520px;margin:auto;padding:24px 20px 32px;display:grid;gap:18px}
+.hero{display:block;width:100%;height:30vh;min-height:150px;flex:none}
+#setup .in{margin:0 auto;padding-top:14px}
+fieldset{border:0;padding:0;margin:0}
+legend{padding:0 0 6px;font-weight:700}
+.opts{display:flex;gap:8px}
+.opts label{flex:1;position:relative}
+.opts input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+.opts span{display:block;text-align:center;padding:9px 4px;border-radius:12px;background:#2a4c56;font-weight:700;line-height:1.2}
+.opts small{display:block;font-weight:500;font-size:14px;color:var(--soft)}
+.opts input:checked+span{background:var(--ink);color:#16303a}
+.opts input:checked+span small{color:#41606a}
+.opts input:focus-visible+span{outline:3px solid var(--sun)}
+.mid{text-align:center}
+.art{width:120px;height:120px;margin:0 auto}
+#sheet .in{margin:0 auto}
+#rules{display:grid;gap:12px;user-select:text;-webkit-user-select:text}
+#rules div{display:grid;grid-template-columns:44px minmax(0,1fr);gap:12px;align-items:center}
+#rules svg{width:44px;height:44px}
+#over{background:var(--deep);padding:18px 20px 22px;text-align:center;display:grid;gap:12px;z-index:4}
+
+</style>
+</head>
+<body>
+<div id="app">
+  <header><div id="who"></div><div id="pips" role="img"></div><button id="menu">Menu</button></header>
+  <div id="stage"><canvas id="cv" aria-label="Chessboard"></canvas>
+  </div>
+  <footer><div id="offer" hidden><p>Your opponent offers a draw.</p><button id="accept">Accept</button></div><p id="msg" aria-live="polite"></p><div class="row"><button id="act" hidden></button><button id="end">End turn</button><button id="nudge" hidden>Send a reminder</button></div><p id="net" aria-live="polite"></p></footer>
+  <div id="over" hidden><h2 id="ot"></h2><p id="op"></p><div class="row"><button class="go" id="again"></button></div></div>
+</div>
+
+<div class="cover" id="setup">
+  <svg class="hero" id="hero" viewBox="0 0 400 260" preserveAspectRatio="xMidYMid slice" aria-hidden="true"></svg>
+  <div class="in">
+    <h1>Classic board fog chess</h1>
+    <p>One chessboard, two scattered armies, two phones. You see only the squares your own pieces have been on. The rest is fog. Capture the enemy king to win.</p>
+    <p id="warn" hidden></p>
+    <div id="olds" hidden><p><b>Your battles</b></p><div id="list"></div></div>
+    <fieldset><legend>Orders each turn</legend><div class="opts" id="oord"></div></fieldset>
+    <div class="row"><button id="how">How to play</button><button class="go" id="start">Start new battle</button></div>
+  </div>
+</div>
+
+<div class="cover" id="invite" hidden><div class="in"><svg class="art" viewBox="0 0 100 100" aria-hidden="true"></svg>
+  <div class="mid"><h1>Invite your opponent</h1></div>
+  <p id="it"></p>
+  <button class="go" id="share">Send the invite</button>
+  <div class="row"><button id="copy">Copy the link</button><button id="toboard">Go to my board</button></div>
+  <input id="link" readonly aria-label="Invite link">
+</div></div>
+
+<div class="cover" id="join" hidden><div class="in"><svg class="art" viewBox="0 0 100 100" aria-hidden="true"></svg>
+  <div class="mid"><h1 id="jt"></h1></div>
+  <p id="jp"></p>
+  <button class="go" id="yes"></button><button id="no" hidden>No, I was invited</button>
+</div></div>
+
+<div class="cover" id="sheet" hidden><div class="in">
+  <div class="row" id="mrow"><button id="resign">Resign</button><button id="draw">Offer a draw</button></div>
+  <div class="row" id="grow"><button id="relink">Invite link</button><button id="leave">Start screen</button></div>
+  <h2>How to play</h2><div id="rules"></div>
+  <button class="go" id="close">Back</button>
+</div></div>
+
+<script src="schnorr.js"></script>
+<script src="rules.js"></script>
+<script src="battle.js"></script>
+<script src="net.js"></script>
+<script>
+{
+const $=i=>document.getElementById(i),SAVE='fogchess2.v1.';
+const calm=matchMedia('(prefers-reduced-motion:reduce)');
+const cap=s=>s[0].toUpperCase()+s.slice(1);
+
+// ---------- Piece art, drawn in a 100 x 100 box ----------
+const BASE='M24 93v-8q0-6 6-6h40q6 0 6 6v8z';
+const ART={
+P:'M50 18a15 15 0 0 1 9 27l6 5v5h-6c1 11 5 17 11 23h-40c6-6 10-12 11-23h-6v-5l6-5a15 15 0 0 1 9-27z',
+R:'M26 14h12v9h7v-9h10v9h7v-9h12v24l-9 8 3 32h-36l3-32-9-8z',
+B:'M50 8a5 5 0 0 1 4 9c12 8 17 19 15 29-1 5-4 8-8 10h5v6h-7c1 7 5 12 10 16h-38c5-4 9-9 10-16h-7v-6h5c-4-2-7-5-8-10-2-10 3-21 15-29a5 5 0 0 1 4-9z',
+N:'M40 9l7 10c19 2 31 17 31 39 0 8-2 14-4 20h-43c0-12 7-18 15-26-6 1-10 3-14 8l-9-1-5-9c4-10 9-15 13-23-1-5 0-9 1-12z',
+Q:'M50 7a6 6 0 0 1 4 11l8 20 12-14a5 5 0 1 1 6 3l-10 31h-40l-10-31a5 5 0 1 1 6-3l12 14 8-20a6 6 0 0 1 4-11zM34 61h32l4 17h-40z',
+K:'M46 4h8v8h8v8h-8v9c20-6 30 4 26 17-2 6-6 10-11 13h-38c-5-3-9-7-11-13-4-13 6-23 26-17v-9h-8v-8h8zM33 62h34l3 16h-40z'};
+const MARK={P:'',R:'M36 46h28',B:'M59 27L51 41',N:'M37 31l5 1',Q:'M35 50h30',K:'M34 50h32'};
+const INK=[{f:'#fff8e6',d:'#dccfa8',o:'#33311f'},{f:'#d3283c',d:'#9a1426',o:'#33060d'}];
+const P2={};for(const t in ART)P2[t]={b:new Path2D(ART[t]+BASE),m:new Path2D(MARK[t])};
+const svgPiece=(t,s)=>{const c=INK[s],d=ART[t]+BASE;return`<path d="${d}" fill="${c.f}" stroke="${c.o}" stroke-width="7" stroke-linejoin="round" paint-order="stroke"/><path d="${MARK[t]}" stroke="${c.o}" stroke-width="5" stroke-linecap="round" fill="none"/>`};
+
+// ---------- State ----------
+// room = {code, seat, now, next, at}: this phone's copy of a battle. g is the board replayed from it.
+let room=null,net=null,me=0,sentAt=0,guest=null;
+let g=null,phase='setup',sel=null,aim=null,opts=[],sure=false,anim=null,cam={x:0,y:0,s:20},pick={size:'board',orders:1},note='';
+const cv=$('cv'),cx=cv.getContext('2d');let VW=0,VH=0;
+const load=code=>{try{const r=JSON.parse(localStorage.getItem(SAVE+code));r.now=unpack(r.now);r.next=r.next?unpack(r.next):null;return r.now&&replay(r.code,r.now)?r:null}catch(e){return null}};
+let kept=true;
+function store(){
+  const{code,seat,now,next,at}=room,all=s=>one(s)+(s.prev?'|'+one(s.prev):'');
+  try{localStorage.setItem(SAVE+code,JSON.stringify({code,seat,at,now:all(now),next:next&&all(next)}));kept=true}catch(e){kept=false}
+}
+const rooms=()=>{const a=[];try{for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k.startsWith(SAVE)){const r=load(k.slice(SAVE.length));if(r)a.push(r)}}}catch(e){}return a.sort((x,y)=>y.at-x.at)};
+const myTurn=()=>phase==='play'&&g.turn===me&&!g.over;
+const flip=()=>me?-1:1;
+const pos=(q,r)=>{const c=CONFIG.sizes[g.size],f=flip();return{x:f*(2*q-c.W+1),y:f*(2*r-c.H+1)}};   // a square is 2 units wide
+const scr=(q,r)=>{const p=pos(q,r);return{x:VW/2+(p.x-cam.x)*cam.s,y:VH/2+(p.y-cam.y)*cam.s}};
+const dims=()=>{const c=CONFIG.sizes[g.size];return{w:2*c.W+.4,h:2*c.H+.6}};
+function clampCam(){
+  const d=dims(),lo=Math.min(VW/d.w,VH/d.h);cam.s=Math.min(70,Math.max(lo,cam.s));
+  for(const[k,n,v]of[['x',d.w,VW],['y',d.h,VH]]){const e=Math.max(0,n/2-v/2/cam.s);cam[k]=Math.min(e,Math.max(-e,cam[k]))}
+}
+function home(){const d=dims();cam={x:0,y:1e3,s:Math.min(VW/d.w,VH/d.h)};if(phase==='over')cam={x:0,y:0,s:1};clampCam()}
+function size(){
+  const b=$('stage').getBoundingClientRect(),k=Math.min(3,devicePixelRatio||1),was=VW;
+  VW=b.width;VH=b.height;cv.width=Math.round(VW*k);cv.height=Math.round(VH*k);cx.setTransform(k,0,0,k,0,0);
+  if(g){if(!was)home();else clampCam()}paint();
+}
+
+// ---------- Drawing ----------
+const MEADOW=['#ece5bd','#7ba352'],SIDE=['#a89f6c','#4b6f35'],FOG=['#33565f','#223f49'];
+const hash=(q,r)=>{const n=Math.sin(q*127.1+r*311.7)*43758.5;return n-Math.floor(n)};
+function box(x,y,s){cx.beginPath();cx.rect(x-s,y-s,2*s,2*s)}
+function piece(t,side,x,y,s,alpha=1){
+  const c=INK[side],k=s*1.62/100;cx.save();cx.globalAlpha*=alpha;
+  cx.fillStyle='#1d30155c';cx.beginPath();cx.ellipse(x+s*.1,y+s*.66,s*.56,s*.2,0,0,7);cx.fill();
+  cx.translate(x-50*k,y-54*k);cx.scale(k,k);cx.lineJoin='round';cx.lineCap='round';
+  cx.strokeStyle=c.o;cx.lineWidth=11;cx.stroke(P2[t].b);cx.fillStyle=c.f;cx.fill(P2[t].b);
+  cx.save();cx.clip(P2[t].b);cx.fillStyle=c.d;cx.fillRect(58,0,50,100);cx.restore();
+  cx.lineWidth=5;cx.stroke(P2[t].m);cx.restore();
+}
+function ghost(t,side,x,y,s){
+  const k=s*1.45/100;cx.save();cx.translate(x-50*k,y-54*k);cx.scale(k,k);cx.globalAlpha=.8;
+  cx.strokeStyle=side?'#ff8f92':'#fff3cf';cx.lineWidth=5;cx.setLineDash([9,7]);cx.stroke(P2[t].b);cx.restore();
+}
+let queued=false;
+const paint=()=>{if(!queued){queued=true;requestAnimationFrame(draw)}};
+function draw(){
+  queued=false;cx.clearRect(0,0,VW,VH);
+  if(phase!=='play'&&phase!=='over')return;          // nothing is drawn behind the cover screen
+  const all=phase==='over',v=view(g,me),s=cam.s,lit=k=>all||v.lit.has(k);
+  const cs=cells(g).map(c=>({...c,...scr(c.q,c.r),k:key(c.q,c.r)})).filter(c=>c.x>-s*2&&c.x<VW+s*2&&c.y>-s*2&&c.y<VH+s*2);
+  for(const c of cs)if(!lit(c.k)){
+    box(c.x,c.y,s);cx.fillStyle=FOG[tint(c.q,c.r)];cx.fill();
+    const h=hash(c.q,c.r);cx.fillStyle='#9fc3c414';
+    for(let i=0;i<3;i++){cx.beginPath();cx.ellipse(c.x+s*(h-.5+(i-1)*.42),c.y+s*((h*7%1)-.5)*.6+s*.1*i,s*.46,s*.2,0,0,7);cx.fill()}
+  }
+  for(const c of cs)if(lit(c.k)){box(c.x,c.y+s*.17,s);cx.fillStyle=SIDE[tint(c.q,c.r)];cx.fill()}
+  for(const c of cs)if(lit(c.k)){
+    box(c.x,c.y,s);cx.fillStyle=MEADOW[tint(c.q,c.r)];cx.fill();
+  }
+  // file letters along the bottom and rank numbers up the left, from the viewer's side
+  cx.font=`700 ${Math.max(10,s*.42)}px "Alegreya Sans",system-ui,sans-serif`;
+  const f=flip(),{W,H}=CONFIG.sizes[g.size];
+  for(const c of cs){
+    cx.fillStyle=lit(c.k)?(tint(c.q,c.r)?'#f6f2d6':'#4d6a30'):'#a9c3c5';
+    if(c.r===(f>0?H-1:0)){cx.textAlign='right';cx.fillText('abcdefgh'[c.q],c.x+s*.92,c.y+s*.9)}
+    if(c.q===(f>0?0:W-1)){cx.textAlign='left';cx.fillText(H-c.r,c.x-s*.92,c.y-s*.58)}
+  }
+  const byY=a=>a.slice().sort((a,b)=>scr(a.q,a.r).y-scr(b.q,b.r).y);
+  if(!all){
+    for(const o of v.ghosts){const p=scr(o.q,o.r);ghost(o.t,1-v.side,p.x,p.y,s)}
+    for(const o of v.losses){const p=scr(o.q,o.r);if(!v.at.has(key(o.q,o.r)))ghost(o.t,v.side,p.x,p.y,s)}
+  }
+  if(sel&&!anim){const p=scr(sel.q,sel.r);box(p.x,p.y,s*.9);cx.strokeStyle=sel.side===v.side?'#ffdc5e':'#ff6a4d';cx.lineWidth=Math.max(2.5,s*.15);cx.stroke()}
+  for(const p of byY(all?g.pieces:[...v.at.values()])){
+    if(anim&&anim.id===p.id)continue;
+    const c=scr(p.q,p.r);if(!all&&!v.lit.has(key(p.q,p.r))){box(c.x,c.y,s);cx.fillStyle='#56806a';cx.fill()}
+    piece(p.t,p.side,c.x,c.y,s,!all&&g.moved.includes(p.id)?.55:1);
+  }
+  if(!all)for(const o of v.losses){const p=scr(o.q,o.r),e=s*.3;   // above the piece that made the capture
+    cx.lineCap='round';for(const[col,w]of[['#33060d',.3],['#ff6a4d',.17]]){cx.strokeStyle=col;cx.lineWidth=s*w;cx.beginPath();const a=p.x+s*.5,b=p.y-s*.42;cx.moveTo(a-e*.6,b-e*.6);cx.lineTo(a+e*.6,b+e*.6);cx.moveTo(a+e*.6,b-e*.6);cx.lineTo(a-e*.6,b+e*.6);cx.stroke()}}
+  if(sel&&!anim){
+    const mine=sel.side===v.side,col=mine?'#ffdc5e':'#ff6a4d';
+    for(const m of opts){
+      const p=scr(m.q,m.r);cx.setLineDash([]);
+      if(m.hit){box(p.x,p.y,s*.88);cx.strokeStyle='#ff4a2b';cx.lineWidth=Math.max(2.5,s*.16);cx.stroke()}
+      else if(v.lit.has(key(m.q,m.r))){cx.beginPath();cx.arc(p.x,p.y,s*.27,0,7);cx.fillStyle=col;cx.fill();cx.strokeStyle='#33411f';cx.lineWidth=Math.max(1,s*.06);cx.stroke()}
+      else{cx.beginPath();cx.arc(p.x,p.y,s*.27,0,7);cx.strokeStyle=m.strike?'#ff6a4d':col;cx.lineWidth=Math.max(1.6,s*.1);cx.stroke()}
+    }
+    if(aim){
+      const a=scr(sel.q,sel.r),b=scr(aim.q,aim.r);cx.strokeStyle='#ffdc5e';cx.lineWidth=Math.max(2.5,s*.14);cx.setLineDash([s*.3,s*.3]);
+      cx.beginPath();cx.moveTo(a.x,a.y);cx.lineTo(b.x,b.y);cx.stroke();cx.setLineDash([]);
+      box(b.x,b.y,s*.92);cx.fillStyle=aim.hit?'#ff4a2b66':'#ffdc5e88';cx.fill();cx.strokeStyle='#fff';cx.stroke();
+      if(!aim.hit)piece(sel.t,sel.side,b.x,b.y,s,.7);
+    }
+  }
+  if(anim){
+    const t=Math.min(1,(performance.now()-anim.t0)/anim.ms),e=1-(1-t)**3,a=scr(anim.from.q,anim.from.r),b=scr(anim.to.q,anim.to.r);
+    piece(anim.t,me,a.x+(b.x-a.x)*e,a.y+(b.y-a.y)*e,s*(1+.18*Math.sin(Math.PI*t)));
+    if(t<1)paint();else{const f=anim.done;anim=null;f();paint()}
+  }
+}
+
+// ---------- Screens ----------
+const WHY={king:o=>`The ${SIDES[1-o.win]} king was captured on turn ${g.no}.`,alone:o=>`The ${SIDES[1-o.win]} king stands alone and surrenders on turn ${g.no}.`,
+  resign:o=>`${SIDES[1-o.win]} resigned on turn ${g.no}.`,draw:()=>`The armies parted on turn ${g.no}.`,both:()=>`Both sides resigned on turn ${g.no}.`};
+function show(){
+  for(const p of['setup','invite','join','over'])$(p).hidden=phase!==p;
+  document.querySelector('footer').hidden=phase==='over';$('pips').hidden=phase==='over';
+  const closed=phase!=='play'&&phase!=='over';$('app').inert=closed;$('app').style.visibility=closed?'hidden':'';
+  if(phase==='setup'){
+    const a=rooms();$('olds').hidden=!a.length;$('list').innerHTML='';
+    for(const r of a.slice(0,6)){
+      const b=document.createElement('button'),t=replay(r.code,r.now),d=new Date(r.at);
+      b.innerHTML='<b></b><span></span>';
+      b.firstChild.textContent=t.over?'Battle over':t.turn===sideOf(r.seat,r.now.round)?'Your turn':"Opponent's turn";
+      b.lastChild.textContent=`${SIDES[sideOf(r.seat,r.now.round)]}, turn ${t.no}, last played ${d.toLocaleDateString([],{day:'numeric',month:'short'})} ${d.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}`;
+      b.onclick=()=>enter(r);$('list').append(b);
+    }
+  }
+  if(phase==='invite'){
+    $('invite').querySelector('svg').innerHTML=svgPiece('K',1-me);$('link').value=linkFor(1-room.seat);
+    $('it').textContent=`Send this link to the person you want to play. They open it on their own phone and need no account or app. They play ${SIDES[1-me]} and you play ${SIDES[me]}. Keep the link between the two of you.`;
+  }
+  if(phase==='join'){
+    const s=guest.seat,t=!!guest.now.joined;$('join').querySelector('svg').innerHTML=svgPiece('K',sideOf(s,guest.now.round));
+    $('jt').textContent=s?"You're invited to a battle":'Did you start this battle?';
+    $('jp').textContent=s?(t?'Someone has already joined with this link. Go on only if that was you, for example in another browser.':'Classic board fog chess for two players. You see only the squares your own pieces have been on, and your opponent plays on their own phone.'):'This link is for the player who sent the invite. It brings their battle to this browser.';
+    $('yes').textContent=s?(t?'Yes, that was me':`Join as ${SIDES[sideOf(s,guest.now.round)]}`):'Yes, I started it';$('no').hidden=!!s;
+  }
+  if(phase==='over'){
+    const o=g.over;$('who').textContent='Battle over';
+    $('ot').textContent=o.win==null?(o.why==='draw'?'A draw is agreed':'Nobody wins'):o.win===me?'You win':'You lose';
+    $('op').textContent=WHY[o.why](o)+' The fog has lifted, so look around.';
+    $('again').textContent=room.next?'Join the next battle':'Play again with sides swapped';
+  }
+  document.title=(myTurn()?'Your turn: ':'')+'Classic board fog chess';
+  bar();size();
+}
+const MOVE={
+  K:'one square in any direction.',
+  Q:'any distance in a straight line or diagonally.',
+  R:'any distance in a straight line.',
+  B:'any distance diagonally.',
+  N:'two squares straight, then one to the side. It leaps over anything.',
+  P:'one square ahead, or two on its first move. It captures diagonally ahead and becomes a queen at the far edge.'};
+function bar(){
+  status();
+  if(phase!=='play')return;
+  const mine=myTurn();
+  $('who').textContent=mine?`Your turn, ${SIDES[me]}`:`${SIDES[g.turn]}'s turn`;
+  const tot=g.left+g.moved.length;$('pips').hidden=!mine;
+  $('pips').innerHTML='Orders '+Array.from({length:tot},(_,i)=>`<i class="${i<g.left?'on':''}"></i>`).join('');
+  $('pips').setAttribute('aria-label',`${g.left} of ${tot} orders left`);
+  $('offer').hidden=!offered(g,room.now,1-me);$('nudge').hidden=mine;
+  const a=$('act');a.hidden=!aim;
+  if(aim){a.className=aim.hit?'hit':'go';a.textContent=aim.hit?`Capture ${NAMES[view(g,me).at.get(key(aim.q,aim.r)).t]}`:aim.strike?'Strike here':'Move here'}
+  const e=$('end');e.hidden=!mine;e.textContent=sure?`End with ${g.left} order${g.left>1?'s':''} unused`:'End turn';e.className=!g.left||sure?'go':'';e.disabled=!!anim;
+  let m=note;
+  const fog=aim?aim.path.filter(h=>!view(g,me).lit.has(key(h.q,h.r))).length:0;
+  if(sel)m=fog&&!(aim.hit&&aim.path.length===1)?(aim.strike?'If a hidden enemy is there, the pawn captures it. If not, the pawn stays put and the order is spent.':
+    aim.quiet?'If a hidden enemy is in the way, it blocks the pawn and is revealed.':
+    aim.path.length>1?'Takes the first hidden enemy in its path and stops there.':'If a hidden enemy is there, it is captured.'):
+    `${sel.side===me?'':'Enemy '}${sel.side===me?cap(NAMES[sel.t]):NAMES[sel.t]}: ${MOVE[sel.t]}`;
+  $('msg').textContent=m;
+}
+function clear(){sel=aim=null;opts=[];sure=false}
+function list(a){const n={};a.forEach(x=>n[x.t]=(n[x.t]||0)+1);const s=Object.entries(n).map(([t,k])=>k>1?`${k} ${NAMES[t]}s`:`a ${NAMES[t]}`);return s.length>1?s.slice(0,-1).join(', ')+' and '+s.at(-1):s[0]}
+// Shows the board as it stands, with the news if the turn has just come to this player.
+function begin(){
+  phase=g.over?'over':'play';clear();anim=null;const v=view(g,me),out=[];
+  if(!g.over){
+    if(g.turn!==me)note=!room.now.joined?'Your opponent has not joined yet. Send them the invite link from the menu.':'Waiting for the other player to move. You can close this page and come back later.';
+    else{
+      if(v.losses.length)out.push(`You lost ${list(v.losses)}, marked with a cross.`);
+      if(v.foes.length)out.push(`${v.foes.length} ${v.foes.length>1?'enemies':'enemy'} in sight.`);
+      note=out.join(' ')||(g.no===1?'Tap a piece to see where it can go. Pinch to zoom, drag to look around.':'All quiet. Tap a piece to give an order.');
+    }
+  }
+  show();home();paint();
+}
+function commit(){
+  if(!aim||anim||!myTurn())return;
+  const p=sel,to=aim,entry=ORDER(p.id,to.q,to.r),res=step(g,entry);if(!res)return;
+  clear();
+  const n=cap(NAMES[res.crowned?'P':p.t]);
+  note=res.met?`${n} ${p.q===res.from.q&&p.r===res.from.r?'is':'moved one square and was'} blocked by a hidden ${NAMES[res.met.t]}.`:res.miss?'Nobody was there. The pawn stays put.':res.hit?`${n} captured a ${to.hit&&!res.short?'':'hidden '}${NAMES[res.hit.t]}${res.short?' on the way and stopped there':''}.`:`${n} moved.`;
+  if(res.crowned)note+=' It is now a queen.';
+  record(entry);
+  if(!g.over&&g.turn!==me)note+=' Your turn is over.';
+  const done=()=>{if(g.over)begin();else show()};
+  if(calm.matches)done();
+  else{anim={id:p.id,t:p.t,from:res.from,to:{q:p.q,r:p.r},t0:performance.now(),ms:320,done};bar()}
+  paint();
+}
+
+// ---------- The battle and the other phone ----------
+const text=()=>{const t=pack(room.now,g);return !room.seat&&t===one(blank(0))?'':t};
+// The link to a seat carries the battle so far, so a message alone can bring a turn across.
+const linkFor=seat=>{const t=text();return location.href.split('#')[0]+`#${room.code}${seat}${t?'.'+t.replace('|','!'):''}`};
+function readLink(){
+  const m=/^#([\w-]{24})([01])(?:\.(.+))?$/.exec(location.hash);if(!m)return null;
+  let t=m[3]||'';try{t=decodeURIComponent(t)}catch(e){}
+  return{code:m[1],seat:+m[2],got:unpack(t.replace('!','|'))};
+}
+function save(){room.at=Date.now();store();sentAt=Date.now();if(net)net.send();setTimeout(status,10500)}
+// Keeps a move the board has already made.
+function record(entry){room.now={...room.now,log:room.now.log+entry};g=replay(room.code,room.now);save()}
+function declare(k,v){room.now={...room.now,[k]:room.now[k].map((x,i)=>i===me?v:x)};g=replay(room.code,room.now);save();begin()}
+function status(){
+  const n=$('net');if(!room||!net||phase!=='play')return;
+  const up=net.online,done=!text()||net.sent,late=Date.now()-sentAt>1e4;
+  n.className=!done&&late||!up&&late?'bad':'';
+  n.textContent=!kept?'This browser is not saving the battle. Keep this page open, or turn off private browsing.':
+    !done?(late?'Not delivered yet, still trying. You can also send your turn in a message.':'Sending…'):
+    !up?(late?'No connection, still trying.':'Connecting…'):g.turn===me?'Connected':text()?'Your turn is delivered':'Connected';
+  $('nudge').textContent=!room.now.joined?'Send the invite':!done&&late?'Send my turn in a message':'Send a reminder';
+}
+function take(t){
+  if(!room)return;
+  const was=one(room.now),had=!!room.next,turn=g.turn,ended=!!g.over,told=pack(room.now,g),offer=offered(g,room.now,1-me),joined=room.now.joined;
+  const r=absorb(room.code,room.now,room.next,unpack(t));
+  const moved=one(r.now)!==was;if(!moved&&!!r.next===had&&(!r.next||one(r.next)===one(room.next)))return;
+  const round=room.now.round;room.now=r.now;room.next=r.next;g=replay(room.code,room.now);me=sideOf(room.seat,room.now.round);
+  if(moved)room.at=Date.now();store();
+  if(net&&moved&&pack(room.now,g)!==told)net.send();
+  if(phase==='invite'){if(room.now.joined&&!joined||g.turns)begin();return}
+  if(g.over){if(!ended||round!==room.now.round)begin();else show();return}
+  if(ended||round!==room.now.round||g.turn!==turn||(moved&&room.now.log&&!was.includes('.'+room.now.log+'.')))begin();
+  else{if(room.now.joined&&!joined)note=g.turn===me?'Your opponent has joined. '+note:'Your opponent has joined. Waiting for them to move.';
+    if(offer!==offered(g,room.now,1-me)||joined!==room.now.joined)bar()}
+}
+function enter(r,quiet){
+  leave();room=r;me=sideOf(r.seat,r.now.round);g=replay(r.code,r.now);guest=null;
+  history.replaceState(null,'',`#${r.code}${r.seat}`);   // a reload, or this page on the Home Screen, returns here
+  sentAt=Date.now();store();
+  net=new Net(r.code,r.seat,{read:text,take,changed:status});setTimeout(status,10500);
+  if(!quiet)begin();
+}
+function leave(){if(net)net.close();net=null;room=null;g=null;anim=null;guest=null;clear()}
+function setup(){leave();history.replaceState(null,'',location.pathname+location.search);phase='setup';show()}
+async function share(words){
+  const url=linkFor(1-room.seat);
+  if(navigator.share)try{await navigator.share({text:words,url});return}catch(e){if(e.name==='AbortError')return}
+  copy($('nudge'),url);
+}
+async function copy(b,url=linkFor(1-room.seat)){
+  const was=b.textContent;let ok=true;
+  try{await navigator.clipboard.writeText(url)}catch(e){ok=false}
+  b.textContent=ok?'Link copied':'Copying failed';setTimeout(()=>{b.textContent=was;status()},2000);
+}
+// Opens the battle in the address, if there is one.
+function boot(){
+  const l=readLink();
+  $('warn').hidden=true;
+  if(!l){if(location.hash.length>1){$('warn').textContent='That link is incomplete. Ask for it again.';$('warn').hidden=false}if(!room){phase='setup';show()}return}
+  if(!goodCode(l.code)||l.code[0]!==VERSION){setup();$('warn').textContent='That link was made with another version of this page. Reload the page, or start a new battle.';$('warn').hidden=false;return}
+  if(room&&room.code===l.code){if(l.got)take(pack2(l.got));history.replaceState(null,'',`#${room.code}${room.seat}`);return}
+  const r=load(l.code);
+  if(r){enter(r);if(l.got)take(pack2(l.got));return}
+  leave();
+  guest={code:l.code,seat:l.seat,now:blank(0),next:null,at:Date.now()};if(l.got)Object.assign(guest,absorb(l.code,guest.now,null,l.got));
+  // Look in quietly before joining, to see whether the seat is taken.
+  const g0=guest;net=new Net(l.code,l.seat,{read:()=>'',take:t=>{if(guest!==g0)return;Object.assign(guest,absorb(g0.code,g0.now,g0.next,unpack(t)));if(phase==='join')show()},changed(){}});
+  phase='join';show();
+}
+const pack2=s=>one(s)+(s.prev?'|'+one(s.prev):'');
+function seat(n){
+  const r=guest;r.seat=n;if(n)r.now={...r.now,joined:1};enter(r);if(n)save();
+}
+
+// ---------- Touch ----------
+function tap(x,y){
+  if(phase!=='play'||anim)return;
+  const v=view(g,me);let best=null,bd=1e9;
+  const see=[...opts.filter(()=>sel&&sel.side===me&&myTurn()).map(m=>({m,q:m.q,r:m.r})),...[...v.at.values()].map(p=>({p,q:p.q,r:p.r}))];
+  for(const o of see){const c=scr(o.q,o.r),d=Math.hypot(c.x-x,c.y-y);if(d<bd-.01)best=o,bd=d}
+  sure=false;
+  if(!best||bd>Math.max(cam.s*1.4,20))clear();
+  else if(best.m){if(aim&&aim.q===best.q&&aim.r===best.r)return commit();aim=best.m}
+  else{
+    const p=best.p,same=sel===p;clear();
+    if(!same){
+      if(p.side===me&&g.turn===me&&!canOrder(g,p))note=g.left?`That ${NAMES[p.t]} has already moved this turn.`:'No orders left this turn.';
+      else{sel=p;opts=moves(g,p,v.at,p.side!==me);if(p.side===me&&!opts.length){clear();note=`That ${NAMES[p.t]} has nowhere to go.`}}
+    }
+  }
+  bar();paint();
+}
+const pts=new Map();let moved=false,start=null;
+function zoomAt(k,x,y){const s=cam.s,wx=cam.x+(x-VW/2)/s,wy=cam.y+(y-VH/2)/s;cam.s=s*k;clampCam();cam.x=wx-(x-VW/2)/cam.s;cam.y=wy-(y-VH/2)/cam.s;clampCam();paint()}
+const at=e=>{const b=cv.getBoundingClientRect();return{x:e.clientX-b.left,y:e.clientY-b.top}};
+cv.addEventListener('pointerdown',e=>{try{cv.setPointerCapture(e.pointerId)}catch(_){}pts.set(e.pointerId,at(e));if(pts.size===1){moved=false;start=at(e)}else moved=true});
+cv.addEventListener('pointermove',e=>{
+  const o=pts.get(e.pointerId);if(!o||!g)return;const n=at(e);
+  if(pts.size===1){if(!moved&&Math.hypot(n.x-start.x,n.y-start.y)<9)return;moved=true;cam.x-=(n.x-o.x)/cam.s;cam.y-=(n.y-o.y)/cam.s;clampCam();paint()}
+  else if(pts.size===2){const[z]=[...pts].filter(([i])=>i!==e.pointerId).map(a=>a[1]),d0=Math.hypot(o.x-z.x,o.y-z.y),d1=Math.hypot(n.x-z.x,n.y-z.y);
+    cam.x-=(n.x-o.x)/2/cam.s;cam.y-=(n.y-o.y)/2/cam.s;if(d0>5)zoomAt(d1/d0,(n.x+z.x)/2,(n.y+z.y)/2)}
+  pts.set(e.pointerId,n);
+});
+cv.addEventListener('pointerup',e=>{const had=pts.delete(e.pointerId);if(had&&!pts.size&&!moved){const p=at(e);tap(p.x,p.y)}});
+cv.addEventListener('pointercancel',e=>pts.delete(e.pointerId));
+cv.addEventListener('wheel',e=>{e.preventDefault();const p=at(e);if(g)zoomAt(Math.exp(-e.deltaY*.0015),p.x,p.y)},{passive:false});
+
+// ---------- Buttons ----------
+$('act').onclick=commit;
+$('end').onclick=()=>{
+  if(anim||!myTurn())return;
+  if(g.left&&!sure){sel=aim=null;opts=[];sure=true;note='You still have orders to give. Tap again to end anyway.';bar();paint();return}
+  record(END);clear();note='Your turn is over.';show();paint();
+};
+$('again').onclick=()=>{
+  const{now,next}=room;room.now=next||{...blank(now.round+1,now.joined),prev:{...now,prev:null}};room.next=null;
+  me=sideOf(room.seat,room.now.round);g=replay(room.code,room.now);save();begin();
+};
+$('start').onclick=()=>{enter({code:newCode(pick.orders),seat:0,now:blank(0),next:null,at:Date.now()},true);phase='invite';show()};
+$('share').onclick=()=>share('Play classic board fog chess with me. Open this link on your phone:');
+$('copy').onclick=()=>copy($('copy'));$('toboard').onclick=begin;$('link').onclick=()=>$('link').select();
+$('nudge').onclick=()=>share(room.now.joined?'Your turn in classic board fog chess:':'Play classic board fog chess with me. Open this link on your phone:');
+$('accept').onclick=()=>declare('acc',room.now.offer[1-me]);
+$('yes').onclick=()=>seat(guest.seat);$('no').onclick=()=>{guest.seat=1;const c=guest;if(net)net.close();net=null;guest=c;show()};
+let ask='';
+function sheet(){
+  ask='';$('resign').textContent='Resign';$('draw').textContent='Offer a draw';$('resign').className=$('draw').className='';
+  $('mrow').hidden=phase!=='play';$('grow').hidden=!room;$('draw').disabled=!!room&&phase==='play'&&offered(g,room.now,me);const n=g?g.orders:pick.orders;
+  $('rules').innerHTML=`<p><b>Goal.</b> Capture the enemy king, or every other enemy piece. Nobody is warned when a king is in danger. There is no castling or en passant.</p>
+<p><b>Orders.</b> Each turn you may move ${n>1?`up to ${n} different pieces`:'one piece'}.${n>1?` Ivory opens with only ${Math.ceil(n/2)}, to make up for going first.`:''} Tap a piece, tap a square, then confirm. Moves can't be undone, because they uncover the fog. Your turn ends by itself after your last order.</p>
+<p><b>Two phones.</b> The battle is saved on each phone and on free public servers, encrypted. You can close the page, lock the phone and come back with the same link. There is no alert when it is your turn, so the other player can send you a reminder.</p>
+<p><b>Draws.</b> Your opponent can accept a draw until the end of their next turn.</p>
+<p><b>Fog.</b> You see every square one of your pieces has stood on, for the rest of the battle, and any enemy that is there now. Starting squares count, but squares a piece only passed over don't. Everything else is in fog, even next to your pieces.</p>
+<p><b>Capturing.</b> Move into the fog to capture what may be hidden there. A piece takes the first hidden enemy in its path and stops there. A knight only meets what is on the square where it lands.</p>
+<p><b>Pawns in the fog.</b> A pawn may strike diagonally into the fog. If nobody is there, it stays put and the order is spent. A hidden enemy straight ahead blocks the pawn and is revealed.</p>
+<p><b>After a capture.</b> You are told what you took. Your opponent keeps seeing the square where they lost it, so they also see the piece that took it while it stays there.</p>
+<p><b>Marks.</b> A dot is a move to a square you can see, a hollow ring is a move into fog, and a red ring is a pawn strike into fog. A square outlined in red is a capture. A dashed enemy is one that blocked your pawn on your previous turn. A red cross is where you lost a piece.</p>`+
+  Object.keys(ART).map(t=>`<div><svg viewBox="0 0 100 100" aria-hidden="true">${svgPiece(t,g?me:0)}</svg><p><b>${cap(NAMES[t])}:</b> ${MOVE[t]}</p></div>`).join('');
+  $('sheet').hidden=false;$('sheet').scrollTop=0;
+}
+$('menu').onclick=sheet;$('how').onclick=sheet;$('close').onclick=()=>{$('sheet').hidden=true};
+const twice=(id,text,f)=>$(id).onclick=()=>{if(ask!==id){ask=id;$('resign').textContent='Resign';$('draw').textContent='Offer a draw';$(id).textContent=text;$('resign').className=$('draw').className='';$(id).className='hit';return}$('sheet').hidden=true;if(phase==='play'){anim=null;f()}};
+twice('resign','Tap again to resign',()=>declare('res',1));
+twice('draw','Tap again to offer',()=>{declare('offer',g.turns+1);note='You offered a draw.';bar()});
+$('relink').onclick=()=>{$('sheet').hidden=true;phase='invite';show()};
+$('leave').onclick=()=>{$('sheet').hidden=true;setup()};
+
+const radios=(box,name,a)=>{$(box).innerHTML=a.map(([v,l,s])=>`<label><input type="radio" name="${name}" id="${name}-${v}" value="${v}" ${String(pick[name])===String(v)?'checked':''}><span>${l}<small>${s}</small></span></label>`).join('');
+  $(box).onchange=e=>{pick[name]=name==='orders'?+e.target.value:e.target.value}};
+radios('oord','orders',CONFIG.orders.map(n=>[n,n,n===1?'like chess':n===2?'quick':'wild']));
+
+// Title picture: a few lit squares in the misty board
+{ const S=34,put={'2,2':['K',0],'3,2':['R',0],'1,3':['P',0],'2,3':['P',0],'3,3':['N',0],'4,1':['B',0],'6,1':['Q',1],'7,1':['P',1]},lit=['1,1','2,1','3,1','4,2','5,2','4,0','5,0','5,1','3,0','6,0','6,2','7,0','7,2','8,1','0,3','1,2','4,3'];let a='',b='';
+  for(let c=-9;c<16;c++)for(let r=-1;r<5;r++){const x=2*S*c-100,y=2*S*r-10,k=c+','+r,on=put[k]||lit.includes(k),t=(c+r)&1,sq=(d,f)=>`<rect x="${x-S}" y="${y-S+d}" width="${2*S}" height="${2*S}" fill="${f}"/>`;
+    if(on)b+=sq(7,SIDE[t])+sq(0,MEADOW[t]);else a+=sq(0,FOG[t]);
+    if(put[k])b+=`<ellipse cx="${x+4}" cy="${y+22}" rx="22" ry="7" fill="#1d3015" opacity=".4"/><g transform="translate(${x-30} ${y-34}) scale(.6)">${svgPiece(...put[k])}</g>`}
+  $('hero').innerHTML=a+b; }
+
+new ResizeObserver(size).observe($('stage'));
+// Phones cut the connection while a page is in the background, so start afresh on every return.
+const back=()=>{if(net&&document.visibilityState==='visible'){sentAt=Date.now();setTimeout(status,10500);net.wake();status()}};
+document.addEventListener('visibilitychange',back);addEventListener('online',back);addEventListener('pageshow',e=>{if(e.persisted)back()});
+addEventListener('hashchange',boot);
+addEventListener('storage',e=>{if(room&&e.key===SAVE+room.code&&e.newValue){const r=load(room.code);if(r){take(pack2(r.now));if(r.next)take(pack2(r.next))}}});
+boot();
+}
+</script>
+</body>
+</html>
