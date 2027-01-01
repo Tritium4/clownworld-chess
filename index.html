@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Classic board fog chess</title>
-<meta name="claude:search" content="Two-player chess in the fog, played by passing one phone. A regular 8 by 8 chessboard with the usual 16 pieces a side, scattered over each side's first three rows. Each side sees only the squares its own pieces stand on; every other square is fog of war, and pieces capture what they run into. Capture the enemy king to win. Cream and green squares rise out of dark mist. Also known as fog-of-war chess, dark chess, hot-seat strategy game.">
+<meta name="claude:search" content="Two-player chess in the fog, played by passing one phone. A regular 8 by 8 chessboard with the usual 16 pieces a side, scattered over each side's first three rows. Each side sees only the squares its own pieces have been on; every other square is fog of war, and pieces capture what they run into. Capture the enemy king to win. Cream and green squares rise out of dark mist. Also known as fog-of-war chess, dark chess, hot-seat strategy game.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@400;500;700;800&family=Grenze+Gotisch:wght@600&display=swap">
 <style>
 :root{--mist:#1d3841;--deep:#142a32;--ink:#f3f7ec;--soft:#b9cdca;--sun:#ffdc5e;--ivory:#fff8e6;--crimson:#c4283a}
@@ -72,7 +72,7 @@ legend{padding:0 0 6px;font-weight:700}
   <svg class="hero" id="hero" viewBox="0 0 400 260" preserveAspectRatio="xMidYMid slice" aria-hidden="true"></svg>
   <div class="in">
     <h1>Classic board fog chess</h1>
-    <p>One chessboard, two scattered armies, one phone. Fog covers every square your own pieces are not on. Capture the enemy king to win.</p>
+    <p>One chessboard, two scattered armies, one phone. You see only the squares your own pieces have been on. The rest is fog. Capture the enemy king to win.</p>
     <fieldset><legend>Orders each turn</legend><div class="opts" id="oord"></div></fieldset>
     <div class="row"><button id="how">How to play</button><button class="go" id="start">Start battle</button></div>
   </div>
@@ -124,23 +124,25 @@ function scatter(g,side,rnd){
   return out;
 }
 function newGame(size,orders,rnd=Math.random){
-  const g={v:1,size,orders,pieces:[],turn:0,no:1,left:Math.ceil(orders/2),moved:[],spotted:[],ghosts:[[],[]],losses:[[],[]],over:null};
+  const g={v:1,size,orders,pieces:[],turn:0,no:1,left:Math.ceil(orders/2),moved:[],spotted:[],ghosts:[[],[]],losses:[[],[]],trail:[[],[]],over:null};
   g.pieces=[...scatter(g,0,rnd),...scatter(g,1,rnd)].map((p,id)=>({id,...p}));
-  return g;
+  blaze(g);return g;
 }
 const own=(g,s)=>g.pieces.filter(p=>p.side===s);
-// A player sees only the squares their own pieces stand on.
-const sight=(g,s)=>new Set(own(g,s).map(p=>key(p.q,p.r)));
+// A player sees the squares their own pieces have stood on, and whatever is there now.
+// Squares a piece only passed over don't count.
+const sight=(g,s)=>new Set(g.trail[s]);
+function blaze(g){for(const p of g.pieces){const t=g.trail[p.side],k=key(p.q,p.r);if(!t.includes(k))t.push(k)}}
 // Everything the player on turn may know. Drawing and move hints use only this.
 function view(g){
-  const s=g.turn,lit=sight(g,s),foes=g.pieces.filter(p=>p.side!==s&&g.spotted.includes(p.id));
+  const s=g.turn,lit=sight(g,s),foes=g.pieces.filter(p=>p.side!==s&&(g.spotted.includes(p.id)||lit.has(key(p.q,p.r))));
   const at=new Map();for(const p of[...own(g,s),...foes])at.set(key(p.q,p.r),p);
   return{side:s,lit,at,foes,ghosts:g.ghosts[s].filter(h=>!lit.has(key(h.q,h.r))&&!at.has(key(h.q,h.r))),losses:g.losses[s]};
 }
 // Marches as they look to the player on turn. Hidden enemies never change this list.
 // quiet = may not capture, strike = pawn's diagonal, which moves only if it captures.
 function moves(g,p,at=view(g).at){
-  const out=[];
+  const out=[],lit=sight(g,p.side);
   const ray=([a,b],n,take=true)=>{
     const path=[];
     for(let i=1;i<=n;i++){
@@ -150,7 +152,7 @@ function moves(g,p,at=view(g).at){
     }};
   if(p.t==='P'){
     const up=p.side?1:-1;ray([0,up],p.gone?1:2,false);
-    for(const a of[-1,1]){const q=p.q+a,r=p.r+up,o=at.get(key(q,r));if(inside(g,q,r)&&!(o&&o.side===p.side))out.push({q,r,path:[{q,r}],hit:!!o,strike:true})}
+    for(const a of[-1,1]){const q=p.q+a,r=p.r+up,o=at.get(key(q,r));if(inside(g,q,r)&&(o?o.side!==p.side:!lit.has(key(q,r))))out.push({q,r,path:[{q,r}],hit:!!o,strike:true})}
   }else if(p.t==='N')LEAP.forEach(d=>ray(d,1));
   else if(p.t==='K')[...DIR,...DIA].forEach(d=>ray(d,1));
   else{if(p.t!=='B')DIR.forEach(d=>ray(d,8));if(p.t!=='R')DIA.forEach(d=>ray(d,8))}
@@ -171,7 +173,7 @@ function order(g,id,q,r){
     }
   }
   if(p.t==='P'&&!inside(g,p.q,p.r+(p.side?1:-1))){p.t='Q';res.crowned=true}
-  g.moved.push(id);g.left--;
+  blaze(g);g.moved.push(id);g.left--;
   const foe=own(g,1-g.turn);
   if(res.hit&&res.hit.t==='K')g.over={win:g.turn,why:'king'};
   else if(foe.length===1)g.over={win:g.turn,why:'alone'};
@@ -266,8 +268,7 @@ function draw(){
   const byY=a=>a.slice().sort((a,b)=>scr(a.q,a.r).y-scr(b.q,b.r).y);
   if(!all){
     for(const o of v.ghosts){const p=scr(o.q,o.r);ghost(o.t,1-v.side,p.x,p.y,s)}
-    for(const o of v.losses){const p=scr(o.q,o.r),e=s*.3;if(!v.at.has(key(o.q,o.r)))ghost(o.t,v.side,p.x,p.y,s);
-      cx.lineCap='round';for(const[col,w]of[['#33060d',.3],['#ff6a4d',.17]]){cx.strokeStyle=col;cx.lineWidth=s*w;cx.beginPath();const a=p.x+s*.5,b=p.y-s*.42;cx.moveTo(a-e*.6,b-e*.6);cx.lineTo(a+e*.6,b+e*.6);cx.moveTo(a+e*.6,b-e*.6);cx.lineTo(a-e*.6,b+e*.6);cx.stroke()}}
+    for(const o of v.losses){const p=scr(o.q,o.r);if(!v.at.has(key(o.q,o.r)))ghost(o.t,v.side,p.x,p.y,s)}
   }
   if(sel&&!anim){const p=scr(sel.q,sel.r);box(p.x,p.y,s*.9);cx.strokeStyle=sel.side===v.side?'#ffdc5e':'#ff6a4d';cx.lineWidth=Math.max(2.5,s*.15);cx.stroke()}
   for(const p of byY(all?g.pieces:[...v.at.values()])){
@@ -275,6 +276,8 @@ function draw(){
     const c=scr(p.q,p.r);if(!all&&!v.lit.has(key(p.q,p.r))){box(c.x,c.y,s);cx.fillStyle='#56806a';cx.fill()}
     piece(p.t,p.side,c.x,c.y,s,!all&&g.moved.includes(p.id)?.55:1);
   }
+  if(!all)for(const o of v.losses){const p=scr(o.q,o.r),e=s*.3;   // above the piece that made the capture
+    cx.lineCap='round';for(const[col,w]of[['#33060d',.3],['#ff6a4d',.17]]){cx.strokeStyle=col;cx.lineWidth=s*w;cx.beginPath();const a=p.x+s*.5,b=p.y-s*.42;cx.moveTo(a-e*.6,b-e*.6);cx.lineTo(a+e*.6,b+e*.6);cx.moveTo(a+e*.6,b-e*.6);cx.lineTo(a-e*.6,b+e*.6);cx.stroke()}}
   if(sel&&!anim){
     const mine=sel.side===v.side,col=mine?'#ffdc5e':'#ff6a4d';
     for(const m of opts){
@@ -330,7 +333,8 @@ function bar(){
   if(aim){a.className=aim.hit?'hit':'go';a.textContent=aim.hit?`Capture ${NAMES[view(g).at.get(key(aim.q,aim.r)).t]}`:aim.strike?'Strike here':'Move here'}
   const e=$('end');e.textContent=sure?`End with ${g.left} order${g.left>1?'s':''} unused`:'End turn';e.className=!g.left||sure?'go':'';e.disabled=!!anim;
   let m=note;
-  if(sel)m=aim&&!aim.hit?(aim.strike?'If a hidden enemy is there, the pawn captures it. If not, the pawn stays put and the order is spent.':
+  const fog=aim?aim.path.filter(h=>!view(g).lit.has(key(h.q,h.r))).length:0;
+  if(sel)m=fog&&!(aim.hit&&aim.path.length===1)?(aim.strike?'If a hidden enemy is there, the pawn captures it. If not, the pawn stays put and the order is spent.':
     aim.quiet?'If a hidden enemy is in the way, it blocks the pawn and is revealed.':
     aim.path.length>1?'Takes the first hidden enemy in its path and stops there.':'If a hidden enemy is there, it is captured.'):
     `${sel.side===g.turn?'':'Enemy '}${sel.side===g.turn?cap(NAMES[sel.t]):NAMES[sel.t]}: ${MOVE[sel.t]}`;
@@ -341,6 +345,7 @@ function list(a){const n={};a.forEach(x=>n[x.t]=(n[x.t]||0)+1);const s=Object.en
 function begin(){
   phase='play';clear();const v=view(g),out=[];
   if(v.losses.length)out.push(`You lost ${list(v.losses)}, marked with a cross.`);
+  if(v.foes.length)out.push(`${v.foes.length} ${v.foes.length>1?'enemies':'enemy'} in sight.`);
   note=out.join(' ')||(g.no===1?'Tap a piece to see where it can go. Pinch to zoom, drag to look around.':'All quiet. Tap a piece to give an order.');
   show();home();paint();
 }
@@ -349,7 +354,7 @@ function commit(){
   const p=sel,to=aim,res=order(g,p.id,to.q,to.r);if(!res)return;
   store();clear();
   const n=cap(NAMES[res.crowned?'P':p.t]);
-  note=res.met?`${n} ${p.q===res.from.q&&p.r===res.from.r?'is':'moved one square and was'} blocked by a hidden ${NAMES[res.met.t]}.`:res.miss?'Nobody was there. The pawn stays put.':res.hit?`${n} captured a hidden ${NAMES[res.hit.t]}${res.short?' on the way and stopped there':''}.`:`${n} moved.`;
+  note=res.met?`${n} ${p.q===res.from.q&&p.r===res.from.r?'is':'moved one square and was'} blocked by a hidden ${NAMES[res.met.t]}.`:res.miss?'Nobody was there. The pawn stays put.':res.hit?`${n} captured a ${to.hit&&!res.short?'':'hidden '}${NAMES[res.hit.t]}${res.short?' on the way and stopped there':''}.`:`${n} moved.`;
   if(res.crowned)note+=' It is now a queen.';
   note+=g.left?'':' No orders left, so end your turn when you have looked around.';
   const done=()=>{if(g.over)finish();else bar()};
@@ -409,11 +414,11 @@ function sheet(){
   $('mrow').hidden=phase!=='play';const n=g?g.orders:pick.orders;
   $('rules').innerHTML=`<p><b>Goal.</b> Capture the enemy king, or every other enemy piece. Nobody is warned when a king is in danger. There is no castling or en passant.</p>
 <p><b>Orders.</b> Each turn you may move ${n>1?`up to ${n} different pieces`:'one piece'}.${n>1?` Ivory opens with only ${Math.ceil(n/2)}, to make up for going first.`:''} Tap a piece, tap a square, then confirm. Moves can't be undone, because they uncover the fog.</p>
-<p><b>Fog.</b> You see only the squares your own pieces stand on. Every other square is in fog, even the ones next to your pieces.</p>
-<p><b>Capturing.</b> Move into the fog to capture. A piece takes the first hidden enemy in its path and stops there. A knight only meets what is on the square where it lands.</p>
-<p><b>Pawns in the fog.</b> A pawn may strike diagonally ahead at any time. If nobody is there, it stays put and the order is spent. A hidden enemy straight ahead blocks the pawn and is revealed.</p>
-<p><b>After a capture.</b> You are told what you took. Your opponent sees where they lost it, but not which piece took it.</p>
-<p><b>Marks.</b> A yellow ring is a move and a red ring is a pawn strike. A dashed enemy is one that blocked your pawn on your previous turn. A red cross is where you lost a piece.</p>`+
+<p><b>Fog.</b> You see every square one of your pieces has stood on, for the rest of the battle, and any enemy that is there now. Starting squares count, but squares a piece only passed over don't. Everything else is in fog, even next to your pieces.</p>
+<p><b>Capturing.</b> Move into the fog to capture what may be hidden there. A piece takes the first hidden enemy in its path and stops there. A knight only meets what is on the square where it lands.</p>
+<p><b>Pawns in the fog.</b> A pawn may strike diagonally into the fog. If nobody is there, it stays put and the order is spent. A hidden enemy straight ahead blocks the pawn and is revealed.</p>
+<p><b>After a capture.</b> You are told what you took. Your opponent keeps seeing the square where they lost it, so they also see the piece that took it while it stays there.</p>
+<p><b>Marks.</b> A dot is a move to a square you can see, a hollow ring is a move into fog, and a red ring is a pawn strike into fog. A square outlined in red is a capture. A dashed enemy is one that blocked your pawn on your previous turn. A red cross is where you lost a piece.</p>`+
   Object.keys(ART).map(t=>`<div><svg viewBox="0 0 100 100" aria-hidden="true">${svgPiece(t,g?g.turn:0)}</svg><p><b>${cap(NAMES[t])}:</b> ${MOVE[t]}</p></div>`).join('');
   $('sheet').hidden=false;$('sheet').scrollTop=0;
 }
@@ -436,7 +441,7 @@ radios('oord','orders',CONFIG.orders.map(n=>[n,n,n===1?'like chess':n===2?'quick
 new ResizeObserver(size).observe($('stage'));
 function boot(d){
   let s=d&&d.g;if(!s)try{s=JSON.parse(localStorage.getItem(SAVE))}catch(e){}
-  if(s&&s.v===1&&CONFIG.sizes[s.size]&&Array.isArray(s.pieces)){g=s;phase=g.over?'over':'pass'}   // a reload always lands on the cover screen
+  if(s&&s.v===1&&CONFIG.sizes[s.size]&&Array.isArray(s.pieces)){g=s;if(!g.trail){g.trail=[[],[]];blaze(g)}phase=g.over?'over':'pass'}   // a reload always lands on the cover screen
   show();
 }
 const hot=window.claude&&window.claude.hot;
