@@ -28,10 +28,10 @@ header{display:flex;align-items:center;gap:12px;padding:8px 8px 8px 16px;backgro
 #pips i.on{background:var(--sun)}
 #stage{flex:1;position:relative;min-height:0}
 canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;display:block}
-#zoom{position:absolute;right:10px;top:10px;display:flex;flex-direction:column;gap:8px}
-#zoom button{width:46px;padding:0;font-size:24px;background:#142a32d9}
 footer{padding:10px 16px 14px;background:var(--deep)}
-#msg{min-height:48px;max-width:640px;margin:0 auto 8px;display:flex;align-items:center}
+#info{display:flex;gap:8px;align-items:center;max-width:640px;margin:0 auto 8px}
+#msg{flex:1;min-height:72px;display:flex;align-items:center}
+#info button{flex:none;width:46px;padding:0;font-size:24px}
 .row{display:flex;width:100%;gap:10px;max-width:640px;margin:0 auto}
 .row button{flex:1}
 .cover{position:fixed;inset:0;z-index:5;background:var(--mist);overflow-y:auto;display:flex;flex-direction:column}
@@ -65,9 +65,8 @@ legend{padding:0 0 6px;font-weight:700}
 <div id="app">
   <header><div id="who"></div><div id="pips" role="img"></div><button id="menu">Menu</button></header>
   <div id="stage"><canvas id="cv" aria-label="Hexagonal game board"></canvas>
-    <div id="zoom"><button id="zin" aria-label="Zoom in">+</button><button id="zout" aria-label="Zoom out">−</button></div>
   </div>
-  <footer><p id="msg" aria-live="polite"></p><div class="row"><button id="act" hidden></button><button id="end">End turn</button></div></footer>
+  <footer><div id="info"><p id="msg" aria-live="polite"></p><button id="zout" aria-label="Zoom out">−</button><button id="zin" aria-label="Zoom in">+</button></div><div class="row"><button id="act" hidden></button><button id="end">End turn</button></div></footer>
   <div id="over" hidden><h2 id="ot"></h2><p id="op"></p><div class="row"><button class="go" id="again">New game</button></div></div>
 </div>
 
