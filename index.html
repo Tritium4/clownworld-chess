@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Open world chess</title>
-<meta name="claude:search" content="A two-player hexagonal chess wargame played by passing one phone. Each side commands a scattered army of chess pieces on a large hex board and sees only one hex beyond its own pieces; the rest is fog of war. Players give several orders per turn, then hand the phone over behind a cover screen. A clown piece gets two new random jumps every turn. Green meadow hexes rise out of dark mist. Also known as fog-of-war chess, dark chess, hex chess, hot-seat strategy game.">
+<meta name="claude:search" content="A two-player hexagonal chess wargame played by passing one phone. Each side commands a scattered army of chess pieces on a large hex board and sees only one hex beyond its own pieces; the rest is fog of war. Players give several orders per turn, then hand the phone over behind a cover screen. A clown piece gets two new random jumps every turn, and a piece called Jussi copies itself or flies off and explodes. Green meadow hexes rise out of dark mist. Also known as fog-of-war chess, dark chess, hex chess, hot-seat strategy game.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@400;500;700;800&family=Grenze+Gotisch:wght@600&display=swap">
 <style>
 :root{--mist:#1d3841;--deep:#142a32;--ink:#f3f7ec;--soft:#b9cdca;--sun:#ffdc5e;--ivory:#fff8e6;--crimson:#c4283a}
@@ -96,14 +96,17 @@ legend{padding:0 0 6px;font-weight:700}
 // line / diag = longest straight / diagonal march of rook, bishop and queen.
 const CONFIG={
   sizes:{
-    small:{name:'Small',W:11,H:15,zone:4,line:5,diag:3,army:'KQRRBBNNCPPPPPPP'},
-    large:{name:'Large',W:15,H:21,zone:6,line:6,diag:4,army:'KQRRRBBBNNNNCCPPPPPPPPPP'},
-    huge:{name:'Huge',W:19,H:27,zone:8,line:8,diag:5,army:'KQQRRRRBBBBNNNNNCCCPPPPPPPPPPPPPP'}},
+    small:{name:'Small',W:11,H:15,zone:4,line:5,diag:3,army:'KQRRBBNNCJPPPPPPP'},
+    large:{name:'Large',W:15,H:21,zone:6,line:6,diag:4,army:'KQRRRBBBNNNNCCJPPPPPPPPPP'},
+    huge:{name:'Huge',W:19,H:27,zone:8,line:8,diag:5,army:'KQQRRRRBBBBNNNNNCCCJPPPPPPPPPPPPPP'}},
   orders:[1,3,5],pawnMarch:2,sight:1,
   // share of the deployment zone each type may start in: 0 = back edge, 1 = front line
-  band:{K:[0,.34],Q:[0,.5],R:[0,.7],B:[.15,.85],N:[.15,.85],C:[.15,.85],P:[.5,1]},
-  clownLine:4,clownDiag:2};
-const NAMES={K:'king',Q:'queen',R:'rook',B:'bishop',N:'knight',C:'clown',P:'pawn'};
+  band:{K:[0,.34],Q:[0,.5],R:[0,.7],B:[.15,.85],N:[.15,.85],C:[.15,.85],J:[.15,.85],P:[.5,1]},
+  clownLine:4,clownDiag:2,
+  // Jussi: most a side may have at once, first turn on which one may explode, shortest flight,
+  // and how many Jussis may act in one turn
+  jussiMax:3,jussiFuse:5,jussiFar:5,jussiOrders:1};
+const NAMES={K:'king',Q:'queen',R:'rook',B:'bishop',N:'knight',C:'clown',J:'Jussi',P:'pawn'};
 const SIDES=['Ivory','Crimson'];
 const DIR=[[0,-1],[1,-1],[1,0],[0,1],[-1,1],[-1,0]];
 const DIA=[[1,-2],[2,-1],[1,1],[-1,2],[-2,1],[-1,-1]];
@@ -137,9 +140,9 @@ function scatter(g,side,rnd){
   return out;
 }
 function newGame(size,orders,rnd=Math.random){
-  const g={v:1,size,orders,pieces:[],turn:0,no:1,left:Math.ceil(orders/2),moved:[],spotted:[],ghosts:[[],[]],losses:[[],[]],over:null};
+  const g={v:1,size,orders,pieces:[],turn:0,no:1,left:Math.ceil(orders/2),moved:[],spotted:[],ghosts:[[],[]],losses:[[],[]],craters:[],nid:0,over:null};
   g.pieces=[...scatter(g,0,rnd),...scatter(g,1,rnd)].map((p,id)=>({id,...p}));
-  deal(g,rnd);spot(g);return g;
+  g.nid=g.pieces.length;deal(g,rnd);spot(g);return g;
 }
 // Each clown of the side on turn gets two fresh jumps, at least 60 degrees apart and never one it had last turn.
 // The first leads forward when it can. Only the board and the player's own pieces are
@@ -148,6 +151,7 @@ function deal(g,rnd=Math.random){
   const mine=new Set(own(g,g.turn).map(p=>key(p.q,p.r))),up=g.turn?1:-1;
   const ang=([a,b])=>Math.atan2(Math.sqrt(3)*(b+a/2),1.5*a),apart=(x,y)=>{const d=Math.abs(ang(x)-ang(y));return Math.min(d,2*Math.PI-d)>1.04};
   const any=a=>a[Math.floor(rnd()*a.length)];
+  for(const p of own(g,g.turn))if(p.t==='J')p.plan=plan(g,p,rnd);
   for(const p of own(g,g.turn))if(p.t==='C'){
     const last=(p.tricks||[]).map(String);
     const pool=TRICKS.filter(d=>inside(g,p.q+d[0],p.r+d[1])&&!mine.has(key(p.q+d[0],p.r+d[1]))&&!last.includes(String(d)));
@@ -155,6 +159,20 @@ function deal(g,rnd=Math.random){
     const two=one&&any(pool.filter(d=>apart(d,one)));
     p.tricks=[one,two].filter(Boolean);
   }
+}
+// Each Jussi gets two empty hexes its side can see (copy) and two hexes in the enemy's
+// starting area (explode). The far pair is picked from the whole area, blind to what stands there.
+function plan(g,p,rnd){
+  const s=g.turn,c=CONFIG.sizes[g.size],any=a=>a[Math.floor(rnd()*a.length)];
+  const lit=sight(g,s),full=new Set(g.pieces.filter(o=>lit.has(key(o.q,o.r))).map(o=>key(o.q,o.r)));
+  const king=g.pieces.find(o=>o.side===s&&o.t==='K');
+  const open=cells(g).filter(h=>lit.has(key(h.q,h.r))&&!full.has(key(h.q,h.r)));
+  const a=any(open),b=a&&any(open.filter(h=>h!==a)),copy=[a,b].filter(Boolean);
+  const depth=h=>{const y=rowOf(h.q,h.r);return s?c.H-1-(h.q&1)-y:y};
+  const zone=cells(g).filter(h=>depth(h)<c.zone&&(!king||dist(h,king)>1)&&!copy.some(o=>o.q===h.q&&o.r===h.r)&&!own(g,s).some(o=>o.q===h.q&&o.r===h.r));
+  const far=zone.filter(h=>dist(h,p)>=CONFIG.jussiFar),x=any(far.length?far:zone);
+  const y=x&&any(zone.filter(h=>dist(h,x)>2&&(!far.length||far.includes(h))));
+  return{copy,boom:[x,y].filter(Boolean)};
 }
 const own=(g,s)=>g.pieces.filter(p=>p.side===s);
 function sight(g,s){
@@ -168,8 +186,12 @@ function spot(g){
   for(const p of g.pieces)if(p.side!==g.turn&&v.has(key(p.q,p.r))&&!g.spotted.includes(p.id))g.spotted.push(p.id);
 }
 // Everything the player on turn may know. Drawing and move hints use only this.
+// A blast clears its hexes, so the side that set it off knows them until its turn ends.
+const blast=(g,c)=>[[0,0],...DIR].map(([a,b])=>({q:c.q+a,r:c.r+b})).filter(h=>inside(g,h.q,h.r));
 function view(g){
-  const s=g.turn,lit=sight(g,s),foes=g.pieces.filter(p=>p.side!==s&&g.spotted.includes(p.id));
+  const s=g.turn,lit=sight(g,s);
+  for(const c of g.craters)if(c.side===s)for(const h of blast(g,c))lit.add(key(h.q,h.r));
+  const foes=g.pieces.filter(p=>p.side!==s&&g.spotted.includes(p.id));
   const at=new Map();for(const p of[...own(g,s),...foes])at.set(key(p.q,p.r),p);
   return{side:s,lit,at,foes,ghosts:g.ghosts[s].filter(h=>!lit.has(key(h.q,h.r))&&!at.has(key(h.q,h.r))),losses:g.losses[s]};
 }
@@ -188,33 +210,53 @@ function moves(g,p,at=view(g).at){
     for(const d of[DIR[(f+1)%6],DIR[(f+5)%6]]){const q=p.q+d[0],r=p.r+d[1],o=at.get(key(q,r));if(o&&o.side!==p.side)out.push({q,r,path:[{q,r}],hit:true})}
   }else if(p.t==='N')LEAP.forEach(d=>ray(d,1));
   else if(p.t==='C'){if(p.side===g.turn)(p.tricks||[]).forEach(d=>ray(d,1))}   // enemy clowns keep theirs secret
+  else if(p.t==='J'){
+    if(p.side!==g.turn||!p.plan)return out;   // enemy Jussis keep theirs secret
+    const lit=sight(g,p.side);
+    if(own(g,p.side).filter(o=>o.t==='J').length<CONFIG.jussiMax)for(const h of p.plan.copy)if(lit.has(key(h.q,h.r))&&!at.has(key(h.q,h.r)))out.push({...h,path:[h],hit:false,act:'copy'});
+    if(g.no>=CONFIG.jussiFuse)for(const h of p.plan.boom)out.push({...h,path:[h],hit:false,act:'boom'});
+  }
   else if(p.t==='K')[...DIR,...DIA].forEach(d=>ray(d,1));
   else{if(p.t!=='B')DIR.forEach(d=>ray(d,c.line));if(p.t!=='R')DIA.forEach(d=>ray(d,c.diag))}
   return out;
 }
-const canOrder=(g,p)=>!g.over&&g.left>0&&p.side===g.turn&&!g.moved.includes(p.id);
+const canOrder=(g,p)=>!g.over&&g.left>0&&p.side===g.turn&&!g.moved.includes(p.id)&&(p.t!=='J'||(g.jussi||0)<CONFIG.jussiOrders);
 function order(g,id,q,r){
   const p=g.pieces.find(x=>x.id===id);if(!p||!canOrder(g,p))return null;
   const m=moves(g,p).find(m=>m.q===q&&m.r===r);if(!m)return null;
   const res={from:{q:p.q,r:p.r},hit:null,met:null,crowned:false};
-  for(const h of m.path){
+  if(m.act==='copy'){
+    res.copy={id:g.nid++,side:p.side,t:'J',q,r};g.pieces.push(res.copy);g.moved.push(res.copy.id);   // a new copy rests this turn
+  }else if(m.act==='boom'){
+    const on=blast(g,m),inIt=o=>on.some(h=>h.q===o.q&&h.r===o.r);
+    res.boom=g.pieces.filter(o=>o!==p&&inIt(o)).map(o=>({...o,seen:o.side===p.side||g.spotted.includes(o.id)}));
+    g.pieces=g.pieces.filter(o=>o!==p&&!inIt(o));
+    for(const o of res.boom)g.losses[o.side].push({t:o.t,q:o.q,r:o.r});
+    g.craters.push({q,r,side:p.side});
+  }else for(const h of m.path){
     const o=g.pieces.find(x=>x!==p&&x.q===h.q&&x.r===h.r);
     if(o&&!g.spotted.includes(o.id)){res.met=o;g.spotted.push(o.id);break}
     if(o){res.hit=o;g.pieces.splice(g.pieces.indexOf(o),1);g.losses[o.side].push({t:o.t,q:o.q,r:o.r})}
     p.q=h.q;p.r=h.r;
   }
   if(p.t==='P'&&!inside(g,p.q,p.r+(p.side?1:-1))){p.t='Q';res.crowned=true}
+  if(m.act)g.jussi=(g.jussi||0)+1;
   g.moved.push(id);g.left--;spot(g);
-  const foe=own(g,1-g.turn);
-  if(res.hit&&res.hit.t==='K')g.over={win:g.turn,why:'king'};
-  else if(foe.length===1)g.over={win:g.turn,why:'alone'};
+  const me=g.turn,foe=1-me,king=x=>g.pieces.some(o=>o.side===x&&o.t==='K'),bare=x=>own(g,x).length===1;
+  if(!king(me)&&!king(foe))g.over={win:null,why:'both'};
+  else if(!king(foe))g.over={win:me,why:res.boom?'blast':'king'};
+  else if(!king(me))g.over={win:foe,why:'blast'};
+  else if(bare(me)&&bare(foe))g.over={win:null,why:'bare'};
+  else if(bare(foe))g.over={win:me,why:'alone'};
+  else if(bare(me))g.over={win:foe,why:'alone'};
   return res;
 }
 function endTurn(g,rnd=Math.random){
   const s=g.turn;
   g.ghosts[s]=view(g).foes.map(p=>({t:p.t,q:p.q,r:p.r}));g.losses[s]=[];
+  g.craters=g.craters.filter(c=>c.side===s);   // the other side sees the marks for one turn
   g.turn=1-s;if(s)g.no++;
-  g.left=g.orders;g.moved=[];g.spotted=[];deal(g,rnd);spot(g);
+  g.left=g.orders;g.moved=[];g.jussi=0;g.spotted=[];deal(g,rnd);spot(g);
 }
 </script>
 <script>
@@ -231,9 +273,10 @@ R:'M26 14h12v9h7v-9h10v9h7v-9h12v24l-9 8 3 32h-36l3-32-9-8z',
 B:'M50 8a5 5 0 0 1 4 9c12 8 17 19 15 29-1 5-4 8-8 10h5v6h-7c1 7 5 12 10 16h-38c5-4 9-9 10-16h-7v-6h5c-4-2-7-5-8-10-2-10 3-21 15-29a5 5 0 0 1 4-9z',
 N:'M40 9l7 10c19 2 31 17 31 39 0 8-2 14-4 20h-43c0-12 7-18 15-26-6 1-10 3-14 8l-9-1-5-9c4-10 9-15 13-23-1-5 0-9 1-12z',
 C:'M32 56C32 42 28 36 20 40a7 7 0 1 1-8-7C20 17 34 17 42 27 42 21 45 17 46 15a7 7 0 1 1 8 0C55 17 58 21 58 27 66 17 80 17 88 33a7 7 0 1 1-8 7C72 36 68 42 68 56 68 65 63 69 60 72l6 7h-32l6-7C37 69 32 65 32 56z',
+J:'M46 17a7 7 0 1 1 8 0C66 20 70 30 70 40v6h-4C66 54 63 58 60 60 74 64 79 71 79 79h-58C21 71 26 64 40 60 37 58 34 54 34 46h-4v-6C30 30 34 20 46 17z',
 Q:'M50 7a6 6 0 0 1 4 11l8 20 12-14a5 5 0 1 1 6 3l-10 31h-40l-10-31a5 5 0 1 1 6-3l12 14 8-20a6 6 0 0 1 4-11zM34 61h32l4 17h-40z',
 K:'M46 4h8v8h8v8h-8v9c20-6 30 4 26 17-2 6-6 10-11 13h-38c-5-3-9-7-11-13-4-13 6-23 26-17v-9h-8v-8h8zM33 62h34l3 16h-40z'};
-const MARK={P:'',R:'M36 46h28',B:'M59 27L51 41',N:'M37 31l5 1',C:'M34 46h32M43 55v.1M57 55v.1M42 63q8 7 16 0',Q:'M35 50h30',K:'M34 50h32'};
+const MARK={P:'',R:'M36 46h28',B:'M59 27L51 41',N:'M37 31l5 1',C:'M34 46h32M43 55v.1M57 55v.1M42 63q8 7 16 0',J:'M32 40h36M43 49v.1M57 49v.1M46 55q4 3 8 0M39 70v8M50 68v10M61 70v8',Q:'M35 50h30',K:'M34 50h32'};
 const INK=[{f:'#fff8e6',d:'#dccfa8',o:'#33311f'},{f:'#d3283c',d:'#9a1426',o:'#33060d'}];
 const P2={};for(const t in ART)P2[t]={b:new Path2D(ART[t]+BASE),m:new Path2D(MARK[t])};
 const svgPiece=(t,s)=>{const c=INK[s],d=ART[t]+BASE;return`<path d="${d}" fill="${c.f}" stroke="${c.o}" stroke-width="7" stroke-linejoin="round" paint-order="stroke"/><path d="${MARK[t]}" stroke="${c.o}" stroke-width="5" stroke-linecap="round" fill="none"/>`};
@@ -279,7 +322,7 @@ const paint=()=>{if(!queued){queued=true;requestAnimationFrame(draw)}};
 function draw(){
   queued=false;cx.clearRect(0,0,VW,VH);
   if(phase!=='play'&&phase!=='over')return;          // nothing is drawn behind the cover screen
-  const all=phase==='over',v=view(g),s=cam.s,lit=k=>all||v.lit.has(k);
+  const all=phase==='over',fly=anim&&anim.boom&&performance.now()-anim.t0<anim.ms*.5,v=view(fly?{...g,craters:g.craters.slice(0,-1)}:g),s=cam.s,lit=k=>all||v.lit.has(k);
   const cs=cells(g).map(c=>({...c,...scr(c.q,c.r),k:key(c.q,c.r)})).filter(c=>c.x>-s*2&&c.x<VW+s*2&&c.y>-s*2&&c.y<VH+s*2);
   for(const c of cs)if(!lit(c.k)){
     hex(c.x,c.y,s*.97);cx.fillStyle=FOG[tint(c.q,c.r)];cx.fill();
@@ -294,6 +337,10 @@ function draw(){
     const h=hash(c.q,c.r);if(h>.45){const gx=c.x+s*(h*3%1-.5)*.9,gy=c.y+s*(h*5%1-.3)*.7;cx.strokeStyle='#4f7a3488';cx.beginPath();
       for(const d of[-.1,0,.1]){cx.moveTo(gx+d*s*.6,gy);cx.lineTo(gx+d*s*1.4,gy-s*.18)}cx.stroke()}
   }
+  if(!all)for(const c of fly?g.craters.slice(0,-1):g.craters)for(const h of blast(g,c)){
+    const p=scr(h.q,h.r),n=hash(h.q,h.r);hex(p.x,p.y,s*.96);cx.fillStyle='#2b1a12a6';cx.fill();cx.strokeStyle='#ff8a3d99';cx.lineWidth=Math.max(1,s*.06);cx.stroke();
+    cx.fillStyle='#ffb35a';for(const d of[0,1,2]){cx.beginPath();cx.arc(p.x+s*(n*(d+3)%1-.5),p.y+s*(n*(d+5)%1-.5),s*.06,0,7);cx.fill()}
+  }
   const byY=a=>a.slice().sort((a,b)=>scr(a.q,a.r).y-scr(b.q,b.r).y);
   if(!all){
     for(const o of v.ghosts){const p=scr(o.q,o.r);ghost(o.t,1-v.side,p.x,p.y,s)}
@@ -301,7 +348,7 @@ function draw(){
       cx.lineCap='round';for(const[col,w]of[['#33060d',.3],['#ff6a4d',.17]]){cx.strokeStyle=col;cx.lineWidth=s*w;cx.beginPath();const a=p.x+s*.5,b=p.y-s*.42;cx.moveTo(a-e*.6,b-e*.6);cx.lineTo(a+e*.6,b+e*.6);cx.moveTo(a+e*.6,b-e*.6);cx.lineTo(a-e*.6,b+e*.6);cx.stroke()}}
   }
   if(sel&&!anim){const p=scr(sel.q,sel.r);hex(p.x,p.y,s*.9);cx.strokeStyle=sel.side===v.side?'#ffdc5e':'#ff6a4d';cx.lineWidth=Math.max(2.5,s*.15);cx.stroke()}
-  for(const p of byY(all?g.pieces:[...v.at.values()])){
+  for(const p of byY([...(all?g.pieces:v.at.values()),...(fly?anim.boom.filter(o=>o.seen):[])])){
     if(anim&&anim.id===p.id)continue;
     const c=scr(p.q,p.r);if(!all&&!v.lit.has(key(p.q,p.r))){hex(c.x,c.y,s*.96);cx.fillStyle='#56806a';cx.fill()}
     piece(p.t,p.side,c.x,c.y,s,!all&&g.moved.includes(p.id)?.55:1);
@@ -311,6 +358,12 @@ function draw(){
     if(sel.t==='C'&&!aim)for(const m of opts){const a=scr(sel.q,sel.r),b=scr(m.q,m.r);cx.strokeStyle=m.hit?'#ff4a2b':col;cx.lineWidth=Math.max(2,s*.11);cx.setLineDash([s*.16,s*.2]);cx.beginPath();cx.moveTo(a.x,a.y);cx.quadraticCurveTo((a.x+b.x)/2,(a.y+b.y)/2-s*.9,b.x,b.y);cx.stroke()}
     for(const m of opts){
       const p=scr(m.q,m.r);cx.setLineDash([]);
+      if(m.act){
+        const boom=m.act==='boom',k=s*.17;
+        if(boom)for(const h of blast(g,m)){const o=scr(h.q,h.r);hex(o.x,o.y,s*.96);cx.fillStyle=aim===m?'#ff5a2b99':'#ff5a2b55';cx.fill()}
+        cx.beginPath();cx.arc(p.x,p.y,s*.5,0,7);cx.fillStyle=boom?'#ff6a4d':col;cx.fill();cx.strokeStyle='#2b0700';cx.lineWidth=Math.max(1.4,s*.1);cx.stroke();
+        cx.beginPath();for(const[a,b]of boom?[[1,0],[0,1],[.7,.7],[.7,-.7]]:[[1,0],[0,1]]){cx.moveTo(p.x-a*k*1.5,p.y-b*k*1.5);cx.lineTo(p.x+a*k*1.5,p.y+b*k*1.5)}cx.stroke();continue;
+      }
       if(m.hit){hex(p.x,p.y,s*.88);cx.strokeStyle='#ff4a2b';cx.lineWidth=Math.max(2.5,s*.16);cx.stroke()}
       else if(v.lit.has(key(m.q,m.r))){cx.beginPath();cx.arc(p.x,p.y,s*.27,0,7);cx.fillStyle=col;cx.fill();cx.strokeStyle='#33411f';cx.lineWidth=Math.max(1,s*.06);cx.stroke()}
       else{cx.beginPath();cx.arc(p.x,p.y,s*.27,0,7);cx.strokeStyle=col;cx.lineWidth=Math.max(1.6,s*.1);cx.stroke()}
@@ -319,13 +372,14 @@ function draw(){
       const a=scr(sel.q,sel.r),b=scr(aim.q,aim.r);cx.strokeStyle='#ffdc5e';cx.lineWidth=Math.max(2.5,s*.14);cx.setLineDash([s*.3,s*.3]);
       cx.beginPath();cx.moveTo(a.x,a.y);cx.lineTo(b.x,b.y);cx.stroke();cx.setLineDash([]);
       hex(b.x,b.y,s*.92);cx.fillStyle=aim.hit?'#ff4a2b66':'#ffdc5e88';cx.fill();cx.strokeStyle='#fff';cx.stroke();
-      if(!aim.hit)piece(sel.t,sel.side,b.x,b.y,s,.7);
+      if(!aim.hit&&aim.act!=='boom')piece(sel.t,sel.side,b.x,b.y,s,.7);
     }
   }
   if(anim){
-    const t=Math.min(1,(performance.now()-anim.t0)/anim.ms),e=1-(1-t)**3,a=scr(anim.from.q,anim.from.r),b=scr(anim.to.q,anim.to.r);
-    piece(anim.t,g.turn,a.x+(b.x-a.x)*e,a.y+(b.y-a.y)*e,s*(1+.18*Math.sin(Math.PI*t)));
-    if(t<1)paint();else{const f=anim.done;anim=null;f();paint()}
+    const T=Math.min(1,(performance.now()-anim.t0)/anim.ms),t=anim.boom?Math.min(1,T*2):T,e=1-(1-t)**3,a=scr(anim.from.q,anim.from.r),b=scr(anim.to.q,anim.to.r);
+    if(anim.boom&&T>=.5){const u=(T-.5)*2;cx.globalAlpha=1-u;for(const[k,f]of[[2.9,'#ff5a2b'],[2.1,'#ffb13d'],[1.2,'#fff3c4']]){cx.beginPath();cx.arc(b.x,b.y,s*k*(.35+.65*Math.sqrt(u)),0,7);cx.fillStyle=f;cx.fill()}cx.globalAlpha=1}
+    else piece(anim.t,g.turn,a.x+(b.x-a.x)*e,a.y+(b.y-a.y)*e,s*(1+.18*Math.sin(Math.PI*t)));
+    if(T<1)paint();else{const f=anim.done;anim=null;f();paint()}
   }
 }
 
@@ -340,8 +394,8 @@ function show(){
   }
   if(phase==='over'){
     const o=g.over;$('who').textContent='Battle over';
-    $('ot').textContent=o.win==null?'A draw is agreed':`${SIDES[o.win]} wins`;
-    $('op').textContent=({king:`The ${SIDES[1-o.win]} king was captured on turn ${g.no}.`,alone:`The ${SIDES[1-o.win]} king stands alone and surrenders on turn ${g.no}.`,resign:`${SIDES[1-o.win]} resigned on turn ${g.no}.`,draw:`The armies parted on turn ${g.no}.`})[o.why]+' The fog has lifted, so look around.';
+    $('ot').textContent=o.win==null?(o.why==='draw'?'A draw is agreed':'A draw'):`${SIDES[o.win]} wins`;
+    $('op').textContent=({blast:`The ${SIDES[1-o.win]} king was blown up by a Jussi on turn ${g.no}.`,both:`One explosion took both kings on turn ${g.no}.`,bare:`Only the two kings are left on turn ${g.no}.`,king:`The ${SIDES[1-o.win]} king was captured on turn ${g.no}.`,alone:`The ${SIDES[1-o.win]} king stands alone and surrenders on turn ${g.no}.`,resign:`${SIDES[1-o.win]} resigned on turn ${g.no}.`,draw:`The armies parted on turn ${g.no}.`})[o.why]+' The fog has lifted, so look around.';
   }
   bar();size();
 }
@@ -352,20 +406,34 @@ const MOVE=()=>{const c=CONFIG.sizes[g?g.size:pick.size];return{
   B:`up to ${c.diag} steps diagonally, slipping between hexes. It stays on one shade of green.`,
   N:'leaps over anything: two hexes straight, then one to the side.',
   C:'each turn it gets two new jumps in different directions, and you choose one. It leaps over anything.',
+  J:`gets four new random targets every turn, and you choose one. Two are empty hexes you can see: a copy of Jussi appears there and the original stays, with at most ${CONFIG.jussiMax} Jussis per side. Two are far off in the enemy's first ${c.zone} rows: Jussi flies there and explodes, destroying every piece on that hex and next to it, yours and kings included. Explosions start on turn ${CONFIG.jussiFuse}, so a king that walks past row ${c.zone+1} by then is out of reach. Jussi can't move in any other way, and only one Jussi can act each turn.`,
   P:`1 or ${CONFIG.pawnMarch} hexes straight ahead. It captures one hex ahead to the left or right, and becomes a queen at the far edge.`}};
+function jussi(){
+  if(sel.side!==g.turn)return'Enemy Jussi: it can copy itself, or fly into your starting area and explode.';
+  if(!aim){
+    const c=opts.some(m=>m.act==='copy'),b=opts.some(m=>m.act==='boom');
+    return`Jussi: ${[c&&'plus makes a copy',b&&'star flies there and explodes'].filter(Boolean).join(', ')}.${b?'':` Explosions start on turn ${CONFIG.jussiFuse}.`}${c?'':' No copy is possible now.'}`;
+  }
+  if(aim.act==='copy')return'A new Jussi appears here and the original stays. It can act from your next turn.';
+  const on=blast(g,aim),mine=own(g,g.turn).filter(p=>p!==sel&&on.some(h=>h.q===p.q&&h.r===p.r)),left=own(g,g.turn).length-1-mine.length;
+  return mine.some(p=>p.t==='K')?'Warning: this kills your own king!':left<2?'Warning: this leaves your king alone, and you would lose!':mine.length?`Destroys everything on these hexes, including your own ${mine.map(p=>NAMES[p.t]).join(', ')}.`:'Jussi explodes and destroys everything on these hexes.';
+}
 function bar(){
   if(phase!=='play')return;
   $('who').textContent=`${SIDES[g.turn]}, turn ${g.no}`;
-  const tot=Math.max(g.left+g.moved.length,g.left);
+  const tot=g.no===1&&g.turn===0?Math.ceil(g.orders/2):g.orders;
   $('pips').innerHTML='Orders '+Array.from({length:tot},(_,i)=>`<i class="${i<g.left?'on':''}"></i>`).join('');
   $('pips').setAttribute('aria-label',`${g.left} of ${tot} orders left`);
   const a=$('act');a.hidden=!aim;
-  if(aim){a.className=aim.hit?'hit':'go';a.textContent=aim.hit?`Capture ${NAMES[view(g).at.get(key(aim.q,aim.r)).t]}`:'Move here'}
+  if(aim&&aim.act){const x=aim.act==='boom';a.className=x?'hit':'go';a.textContent=x?'Explode here':'Copy here'}
+  else if(aim){a.className=aim.hit?'hit':'go';a.textContent=aim.hit?`Capture ${NAMES[view(g).at.get(key(aim.q,aim.r)).t]}`:'Move here'}
   const e=$('end');e.textContent=sure?`End with ${g.left} order${g.left>1?'s':''} unused`:'End turn';e.className=!g.left||sure?'go':'';e.disabled=!!anim;
   let m=note;
-  if(sel)m=aim&&!aim.hit&&aim.path.some(h=>!view(g).lit.has(key(h.q,h.r)))?(aim.path.length>1?'Into the fog: a hidden enemy in the way will stop this piece.':'Into the fog: if a hidden enemy is there, this piece stays put.'):
+  if(sel&&sel.t==='J')m=jussi();
+  else if(sel)m=aim&&!aim.hit&&aim.path.some(h=>!view(g).lit.has(key(h.q,h.r)))?(aim.path.length>1?'Into the fog: a hidden enemy in the way will stop this piece.':'Into the fog: if a hidden enemy is there, this piece stays put.'):
     sel.t==='C'?(sel.side!==g.turn?'Enemy clown: its two jumps change every turn, so nobody knows where it goes next.':opts.length>1?'Clown: choose one of its two jumps. They change every turn.':'Clown: only one jump is open this turn.'):
     `${sel.side===g.turn?'':'Enemy '}${sel.side===g.turn?cap(NAMES[sel.t]):NAMES[sel.t]}: ${MOVE()[sel.t]}`;
+  if(anim&&anim.boom)m='Jussi takes off...';
   $('msg').textContent=m;
 }
 function clear(){sel=aim=null;opts=[];sure=false}
@@ -373,6 +441,7 @@ function list(a){const n={};a.forEach(x=>n[x.t]=(n[x.t]||0)+1);const s=Object.en
 function begin(){
   phase='play';clear();const v=view(g),out=[];
   if(v.losses.length)out.push(`You lost ${list(v.losses)}, marked with a cross.`);
+  const bangs=g.craters.filter(c=>c.side!==g.turn).length;if(bangs)out.push(`${bangs>1?bangs+' Jussis':'A Jussi'} exploded in your territory.`);
   if(v.foes.length)out.push(`${v.foes.length} ${v.foes.length>1?'enemies':'enemy'} in sight.`);
   note=out.join(' ')||(g.no===1?'Tap a piece to see where it can go. Pinch to zoom, drag to look around.':'All quiet. Tap a piece to give an order.');
   show();home();paint();
@@ -383,11 +452,14 @@ function commit(){
   store();clear();
   const n=cap(NAMES[res.crowned?'P':p.t]);
   note=res.met?(p.q===res.from.q&&p.r===res.from.r?`${n} is blocked by a hidden ${NAMES[res.met.t]}. The order is spent.`:`${n} ran into a hidden ${NAMES[res.met.t]} and stopped.`):res.hit?`${n} captured a ${NAMES[res.hit.t]}.`:`${n} moved.`;
+  if(res.copy)note='Jussi made a copy.';
+  if(res.boom){const f=res.boom.filter(o=>o.side!==g.turn),m=res.boom.filter(o=>o.side===g.turn);
+    note=`Boom! ${f.length?`Jussi destroyed ${list(f)}.`:'Jussi hit no enemies.'}${m.length?` You also lost ${list(m)}.`:''}`}
   if(res.crowned)note+=' It is now a queen.';
   note+=g.left?'':' No orders left, so end your turn when you have looked around.';
   const done=()=>{if(g.over)finish();else bar()};
   if(calm.matches)done();
-  else anim={id:p.id,t:p.t,from:res.from,to:{q:p.q,r:p.r},t0:performance.now(),ms:320,done};
+  else anim={id:res.copy?res.copy.id:p.id,t:p.t,from:res.from,to:res.copy||res.boom?{q:to.q,r:to.r}:{q:p.q,r:p.r},boom:res.boom,t0:performance.now(),ms:res.boom?1100:320,done};
   bar();paint();
 }
 function finish(){phase='over';clear();store();show();home();paint()}
@@ -405,8 +477,9 @@ function tap(x,y){
   else{
     const p=best.p,same=sel===p;clear();
     if(!same){
-      if(p.side===g.turn&&!canOrder(g,p))note=g.left?`That ${NAMES[p.t]} has already moved this turn.`:'No orders left this turn.';
-      else{sel=p;opts=moves(g,p,v.at);if(p.side===g.turn&&!opts.length){clear();note=`That ${NAMES[p.t]} has nowhere to go.`}}
+      if(p.side===g.turn&&!canOrder(g,p))note=g.left&&p.t==='J'&&!g.moved.includes(p.id)?'Only one Jussi can act each turn.':g.left?`That ${NAMES[p.t]} has already moved this turn.`:'No orders left this turn.';
+      else{sel=p;opts=moves(g,p,v.at);if(p.side===g.turn&&!opts.length){clear();note=`That ${NAMES[p.t]} has nowhere to go.`}
+        if(p.t==='J'&&opts.some(m=>{const c=scr(m.q,m.r);return c.x<0||c.y<0||c.x>VW||c.y>VH}))home()}
     }
   }
   bar();paint();
@@ -471,7 +544,7 @@ radios('oord','orders',CONFIG.orders.map(n=>[n,n,n===1?'like chess':n===3?'balan
 new ResizeObserver(size).observe($('stage'));
 function boot(d){
   let s=d&&d.g;if(!s)try{s=JSON.parse(localStorage.getItem(SAVE))}catch(e){}
-  if(s&&s.v===1&&CONFIG.sizes[s.size]&&Array.isArray(s.pieces)){g=s;phase=g.over?'over':'pass'}   // a reload always lands on the cover screen
+  if(s&&s.v===1&&CONFIG.sizes[s.size]&&Array.isArray(s.pieces)){g=s;g.craters=g.craters||[];g.nid=g.nid||1000;phase=g.over?'over':'pass'}   // a reload always lands on the cover screen
   show();
 }
 const hot=window.claude&&window.claude.hot;
